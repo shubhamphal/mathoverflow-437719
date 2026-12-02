@@ -1,0 +1,807 @@
+\documentclass[11pt,reqno]{amsart}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{enumitem}
+\usepackage[expansion=false]{microtype}
+\usepackage[hidelinks,bookmarks=false]{hyperref}
+
+\raggedbottom
+\emergencystretch=1.5em
+
+\DeclareRobustCommand{\leandecl}[1]{\texttt{\allowbreak #1}}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\numberwithin{equation}{section}
+
+\title[Non-Existence of Cut-Length-Minimizing Equidissections]{Non-Existence of Cut-Length-Minimizing Equidissections\\Between Equal-Area Triangles}
+
+\author{Shubham Milind Phal}
+\author{Gemini (Google DeepMind)}
+
+\subjclass[2020]{Primary 52B45; Secondary 51M25, 28A78, 68V20}
+\keywords{Polygon equidissection, scissors congruence, Wallace--Bolyai--Gerwien theorem, cut-length minimization, Hausdorff measure, harmonic calibration, self-similarity, formal verification, Lean 4}
+
+\begin{document}
+
+\begin{abstract}
+By the Wallace--Bolyai--Gerwien theorem, any two simple polygons $A, B \subset \mathbb{R}^2$ of equal area admit a finite polygonal equidissection: a decomposition of $A$ into finitely many closed polygonal pieces with pairwise disjoint interiors that reassemble via Euclidean rigid motions into $B$. Measuring the cost of an equidissection by the one-dimensional Hausdorff measure $\mathcal{H}^1(\Sigma_A)$ of its interior cut locus $\Sigma_A = (\bigcup_i \partial P_i) \setminus \partial A$ (counting each seam once and allowing reflections as well as arbitrary non-convex or disconnected polygonal pieces), both S. B. Gashkov (2021) and N. Schweber (MathOverflow question 437719, 2023) raised the problem of whether a cut-length-minimizing equidissection always exists.
+
+We answer this question in the negative, already for two explicit rational-sided Euclidean triangles. Specifically, the triangles $A$ of side lengths $(1,\, 1330133/1336533,\, 26600/1336533)$ and $B$ of side lengths $(399/401,\, 10001/9999,\, 200/9999)$ have equal area and satisfy
+\[
+\inf_{D} \mathrm{cost}(D) = \frac{1}{99}, \qquad \mathrm{cost}(D) > \frac{1}{99} \quad \text{for every finite equidissection } D,
+\]
+while the infimum $1/99$ is approached geometrically as $\mathrm{cost}(D_N) \le 1/99 + C \cdot 100^{-N}$ by $(7 + N)$-piece equidissections $D_N$ whose pieces are all convex polygons and whose rigid motions are all orientation-preserving. The strict lower bound combines Gashkov's perimeter--seam transposition identity, a discrete harmonic calibration based on the polar angle $\theta(x, y) = \arctan(y/x)$ proved via vertical-slab telescoping, coarea slice selection, Euclidean two-ray angle rigidity at every scale of the self-similar cascade, and a quantitative elimination of the angle-bisector reflection branch. All results have been formally verified in Lean 4 using only the standard foundational axioms.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction and Main Results}\label{sec:intro}
+
+\subsection{Background and Problem Statement}
+
+A foundational theorem of nineteenth-century elementary geometry, discovered independently by W. Wallace, F. Bolyai \cite{Bolyai1832}, and P. Gerwien \cite{Gerwien1833} (see Boltianskii \cite{Boltianskii1978} and Frederickson \cite{Frederickson1997} for comprehensive treatments), asserts that any two simple polygons $A, B \subset \mathbb{R}^2$ of equal area are \emph{scissors congruent}: $A$ can be partitioned into finitely many closed polygonal pieces with pairwise disjoint interiors that can be rearranged by Euclidean rigid motions to partition $B$. Over the ensuing two centuries, refinements of planar scissors congruence have been studied across restricted motion groups, combinatorial complexity, and geometric constraints: for example, Dubins, Hirsch, and Karush \cite{DubinsHirschKarush1963} contrasted polygonal scissors congruence with circular rearrangements, Kranakis, Krizanc, and Urrutia \cite{KranakisKrizancUrrutia2000} analyzed piece-count efficiency for regular polygon dissections, and Abbott, Abel, Charlton, Demaine, Demaine, and Kominers \cite{AbbottEtAl2012} established the universal existence of hinged dissections.
+
+Alongside minimizing the \emph{number} of pieces, one of the most natural variational functionals on equidissections is the \emph{total cut length}---the total Euclidean length of the cuts performed in the interior of $A$. To state the problem precisely without topological or set-theoretic pathologies, equip $\mathbb{R}^2$ with its standard Euclidean metric, two-dimensional Lebesgue measure $\mathrm{vol}$, and one-dimensional Hausdorff measure $\mathcal{H}^1$ (normalized to agree with Euclidean length on segments; see Federer \cite{Federer1969}).
+
+\begin{definition}[Polygonal regions and simple polygons]\label{def:polygon}
+A subset $S \subset \mathbb{R}^2$ is a \emph{polygonal region} if $S$ is compact, $\mathrm{int}(S) \neq \emptyset$, $\overline{\mathrm{int}(S)} = S$ (regular closedness), and the topological frontier $\partial S$ is a finite union of closed line segments $\bigcup_{j=1}^m [u_j, v_j]$. A \emph{simple polygon} is a polygonal region homeomorphic to the closed unit disk $\overline{B}(0, 1) \subset \mathbb{R}^2$.
+\end{definition}
+
+\begin{definition}[Equidissection and cut-length cost]\label{def:dissection}
+Given subsets $A, B \subset \mathbb{R}^2$, a (finite polygonal) \emph{equidissection} $D$ from $A$ to $B$ consists of an integer $n \ge 0$, closed polygonal regions $P_0, \dots, P_{n-1} \subset \mathbb{R}^2$, and surjective Euclidean isometries $g_0, \dots, g_{n-1} \in \mathrm{Isom}(\mathbb{R}^2)$ (including both orientation-preserving motions and reflections) such that
+\[
+\bigcup_{i=0}^{n-1} P_i = A, \qquad \bigcup_{i=0}^{n-1} g_i(P_i) = B,
+\]
+and $\mathrm{int}(P_i) \cap \mathrm{int}(P_j) = \emptyset$ as well as $\mathrm{int}(g_i(P_i)) \cap \mathrm{int}(g_j(P_j)) = \emptyset$ whenever $i \neq j$. The \emph{interior cut locus} (or \emph{source seam}) of $D$ is
+\[
+\Sigma_A(D) := \Bigl(\bigcup_{i=0}^{n-1} \partial P_i\Bigr) \setminus \partial A,
+\]
+the \emph{target seam} is $\Sigma_B(D) := \bigl(\bigcup_{i=0}^{n-1} \partial(g_i(P_i))\bigr) \setminus \partial B$, and the \emph{cut-length cost} of $D$ is
+\[
+\mathrm{cost}(D) := \mathcal{H}^1(\Sigma_A(D)) \in [0, \infty].
+\]
+We call $D$ \emph{convex and orientation-preserving} if each $P_i$ is convex and each $g_i$ belongs to the orientation-preserving Euclidean group $\mathrm{SE}(2) = \mathbb{R}^2 \rtimes \mathrm{SO}(2)$.
+\end{definition}
+
+Notice that Definition~\ref{def:dissection} incorporates every natural relaxation favoring attainment of the minimum: pieces may overlap along their boundaries, pieces need not be convex or even connected, reflections are permitted, redundant cuts strictly inside a piece are discarded, old boundary $\partial A$ is free, and each shared interior seam between two pieces is counted once rather than twice. Furthermore, by the perimeter--seam transposition identity of Gashkov \cite{Gashkov2021} (proved in full generality for Definition~\ref{def:dissection} in Proposition~\ref{prop:transposition} below),
+\[
+\mathcal{H}^1(\partial A) + 2\,\mathcal{H}^1(\Sigma_A(D)) = \sum_{i=0}^{n-1} \mathcal{H}^1(\partial P_i) = \mathcal{H}^1(\partial B) + 2\,\mathcal{H}^1(\Sigma_B(D)),
+\]
+so minimizing $\mathcal{H}^1(\Sigma_A(D))$ is strictly equivalent to minimizing $\mathcal{H}^1(\Sigma_B(D))$, to minimizing the combined seam $\mathcal{H}^1(\Sigma_A(D)) + \mathcal{H}^1(\Sigma_B(D))$, and to minimizing the multiplicity-counted piece-perimeter sum $\sum_{i=0}^{n-1} \mathcal{H}^1(\partial P_i)$.
+
+In his 2021 survey on minimal-length cuts and sawings of polygons, Gashkov \cite{Gashkov2021} studied optimal equidissections in concrete families and explicitly noted that attainability of the infimum $\inf_D \mathrm{cost}(D)$ is a subtle unresolved issue. Independently, in January 2023, N. Schweber \cite{Schweber2023} posed the general existence problem on MathOverflow (question 437719): \emph{for every pair of equal-area simple polygons $A, B \subset \mathbb{R}^2$, does there exist an equidissection $D$ from $A$ to $B$ achieving $\mathrm{cost}(D) \le \mathrm{cost}(E)$ for all equidissections $E$ from $A$ to $B$?}
+
+\subsection{Main Results}
+
+Our main theorem resolves this question in the negative.
+
+\begin{theorem}[Non-existence of cut-length-minimizing equidissections]\label{thm:main}
+It is not true that every pair of equal-area simple polygons $A, B \subset \mathbb{R}^2$ admits a cut-length-minimizing finite polygonal equidissection.
+\end{theorem}
+
+Theorem~\ref{thm:main} follows immediately from a sharp quantitative result for an explicit pair of equal-area triangles whose six side lengths are all rational numbers.
+
+\begin{theorem}[Rational-sided two-triangle counterexample with unattained infimum $1/99$]\label{thm:triangles}
+There exist points $p_0, p_1, p_2, q_0, q_1, q_2 \in \mathbb{R}^2$ such that $A = \mathrm{conv}\{p_0, p_1, p_2\}$ and $B = \mathrm{conv}\{q_0, q_1, q_2\}$ are simple polygons of equal two-dimensional Lebesgue measure with rational side lengths
+\[
+(|p_0 - p_1|,\, |p_0 - p_2|,\, |p_1 - p_2|) = \Bigl(1,\, \frac{1330133}{1336533},\, \frac{26600}{1336533}\Bigr),
+\]
+\[
+(|q_0 - q_1|,\, |q_0 - q_2|,\, |q_1 - q_2|) = \Bigl(\frac{10001}{9999},\, \frac{399}{401},\, \frac{200}{9999}\Bigr),
+\]
+satisfying the following three properties:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item The greatest lower bound of $\{\mathrm{cost}(D) : D \text{ is an equidissection from } A \text{ to } B\}$ in $[0, \infty]$ is exactly $1/99$.
+\item Every finite polygonal equidissection $D$ from $A$ to $B$ (allowing reflections and arbitrary non-convex or disconnected polygonal pieces) satisfies $\mathrm{cost}(D) > 1/99$.
+\item For every $\varepsilon > 0$, there exists a convex, orientation-preserving finite polygonal equidissection $D$ from $A$ to $B$ with $\mathrm{cost}(D) < 1/99 + \varepsilon$.
+\end{enumerate}
+\end{theorem}
+
+\begin{remark}[Robustness across problem formulations]\label{rem:robust}
+Because property (3) uses only convex polygonal pieces and orientation-preserving rigid motions in $\mathrm{SE}(2)$ whereas property (2) excludes all finite polygonal regions and all rigid motions in $\mathrm{Isom}(\mathbb{R}^2)$, the same pair $(A, B)$ shows that cut-length minimizers fail to exist in every standard variant of the problem: with or without reflections, restricted to convex or simple polygonal pieces or allowing multiply connected and disconnected polygonal regions, and whether interior seams are measured once or with multiplicity two (by Proposition~\ref{prop:transposition}). Moreover, $A$ and $B$ admit a genuine countably infinite convex orientation-preserving equidissection of exact cut length $\sum_{k=0}^\infty 100^{-(k+1)} = 1/99$, whose pieces are the self-similar kite-like quadrilaterals $\Phi_{A,k}(P)$ for $k = 0, 1, 2, \dots$ accumulating onto a single point of $\partial A$ (the vertex $V_1 = p_2$), mapped to $\Phi_{B,k}(P) \subset B$ accumulating onto $W_1 = q_1$.
+\end{remark}
+
+\subsection{Geometric Mechanism and Proof Architecture}
+
+Why should an equal-area pair of triangles force infinitely many cuts to achieve its infimal cut length? Fix two small rational parameters $q, r \in (0, 1)$ with $r \ll q \ll 1$---concretely, we set
+\[
+q = \frac{1}{100}, \qquad r = \frac{1}{400}, \qquad b = \frac{1 - r}{1 + r} = \frac{399}{401}
+\]
+---and define rational side lengths
+\[
+b_0 = b, \qquad b_1 = \frac{1 + q^2}{1 - q^2}, \qquad b_2 = \frac{2q}{1 - q^2}, \qquad a_0 = 1, \qquad a_1 = b_0 b_1, \qquad a_2 = b_0 b_2.
+\]
+The algebraic identity $b_1^2 - b_2^2 = 1$ yields
+\[
+\frac{b_0^2 + b_1^2 - b_2^2}{2 b_0 b_1} = \frac{1 + b_0^2}{2 b_0 b_1} = \frac{1 + b_0^2(b_1^2 - b_2^2)}{2 b_0 b_1} = \frac{a_0^2 + a_1^2 - a_2^2}{2 a_0 a_1} =: \cos\delta \in (0, 1).
+\]
+At $(q, r) = (1/100, 1/400)$ we have $\cos\delta = 533283333/\allowbreak 533383333$ and $\sin\delta = 200\sqrt{2666666665}/\allowbreak 533383333 \approx 0.0193631014$ (so $\delta \approx 1.10949333^\circ$), and equal areas $\mathrm{vol}(A) = \mathrm{vol}(B) = \frac{1}{2} a_0 a_1 \sin\delta = \frac{1}{2} b_0 b_1 \sin\delta$.
+
+Place both triangles with their shared acute angle $\delta$ at the origin $O = (0, 0)$ along the rays $\mathbb{R}_{\ge 0} e_1$ and $\mathbb{R}_{\ge 0} u$, where $e_1 = (1, 0)$ and $u = (\cos\delta, \sin\delta)$:
+\[
+A = \mathrm{conv}\{O, V_0, V_1\}, \quad V_0 = e_1,\ V_1 = a_1 u; \qquad B = \mathrm{conv}\{O, W_1, W_0\}, \quad W_1 = b_1 e_1,\ W_0 = b_0 u.
+\]
+Since $b_0 = 399/401 < 1 < 10001/9999 = b_1$ and $b_0 < a_1 = 1330133/1336533 < 1$, the short opposite sides $[V_0, V_1]$ and $[W_1, W_0]$ cross at the single interior point
+\[
+I = (1 - s) V_0 + s V_1 = s W_1 + (1 - s) W_0, \qquad s = \frac{1 - q^2}{2} = \frac{9999}{20000}.
+\]
+The intersection $P := A \cap B = \mathrm{conv}\{O, V_0, I, W_0\}$ transfers from $A$ to $B$ by the identity, exposing a single cut $e_A = [I, W_0]$ of exact length $s b_2 = q = 1/100$ in $A$ and a single seam $e_B = [V_0, I]$ of exact length $s a_2 = q b = 399/40100$ in $B$. Crucially, the leftover triangles
+\[
+A_1 := \mathrm{conv}\{I, W_0, V_1\} = \varphi_A(A), \qquad B_1 := \mathrm{conv}\{I, W_1, V_0\} = \varphi_B(B)
+\]
+are \emph{exact scale-$q$ reflected copies} of $A$ and $B$ themselves: $|I - W_0| = q a_0$, $|I - V_1| = q a_1$, $|W_0 - V_1| = a_1 - b_0 = q a_2$, and $|I - V_0| = q b_0$, $|I - W_1| = q b_1$, $|V_0 - W_1| = b_1 - 1 = q b_2$.
+
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item \textbf{Upper bound (Section~\ref{sec:upper}).} Iterating the peel-off $D \mapsto \mathcal{S}(D)$ satisfies $\mathrm{cost}(\mathcal{S}(D)) \le q + q\,\mathrm{cost}(D)$ and preserves convexity and orientation-preservation (conjugating an element of $\mathrm{SE}(2)$ by two reflections $\varphi_A, \varphi_B$ of the same scale $q$ yields an element of $\mathrm{SE}(2)$). Applying $\mathcal{S}^N$ to an explicit seven-piece convex orientation-preserving base dissection $D_0$ gives $\mathrm{cost}(\mathcal{S}^N(D_0)) \le c^*(1 - q^N) + q^N \mathrm{cost}(D_0) \to c^* = q/(1 - q) = 1/99$.
+
+\item \textbf{Perimeter--seam duality (Section~\ref{sec:transposition}).} If a finite equidissection $D$ has $\mathrm{cost}(D) = \mathcal{H}^1(\Sigma_A) \le c^* = 1/99$, then Proposition~\ref{prop:transposition} forces $\mathcal{H}^1(\Sigma_B) \le d^* = qb/(1 - q) = 133/13233$, so the combined seam budget obeys
+\[
+\mathcal{H}^1(\Sigma_A) + \mathcal{H}^1(\Sigma_B) \le M^* := c^* + d^* = \frac{q(1 + b)}{1 - q} = \frac{800}{39699} \approx 0.0201516411.
+\]
+Because $M^*$ satisfies the scale-invariant identity $M^* = q(1 + b) + q M^*$, paying the exact canonical cost $q(1 + b) = |e_A| + |e_B|$ at level $0$ leaves a rescaled residual budget $q^{-1}(\mathcal{H}^1(\Sigma_A \cap \mathrm{int}(A_1)) + \mathcal{H}^1(\Sigma_B \cap \mathrm{int}(B_1))) \le M^*$ for the identical problem on $(A_1, B_1)$.
+
+\item \textbf{Coercive harmonic calibration (Section~\ref{sec:calibration}).} One cannot simply assert that an optimal piece covering the bulk of $P$ must equal $P$: a piece $P_i \subset A$ might try to shave corners off $e_A = [I, W_0]$ and $e_B = [V_0, I]$ by substituting a slightly shorter interior curve $\Gamma = \partial P_i \cap \mathrm{int}(P)$. In fact, a diagonal shortcut reduces $|e_A| + |e_B|$ by $\eta_A + \eta_B$, which can exceed $|\Gamma|$ (by a factor approaching $\sqrt{2}$ near a right angle), \emph{except} that $\Gamma$ is counted \emph{twice} in $\mathcal{H}^1(\Sigma_A) + \mathcal{H}^1(\Sigma_B)$---once as a cut in $\mathrm{int}(A)$ and once as a translated seam in $\mathrm{int}(B)$. Thus local optimality of $P$ requires $\eta_A + \eta_B < 2\,\mathcal{H}^1(\Gamma)$, which holds because the exterior turn of $(e_B, e_A)$ at $I$ creates a strict angle surplus: the angle between $e_B$ and $e_A$ is close to $\pi - 2\alpha$ with $\cos\alpha \approx 0.25$, so any shortcut pays roughly $1/\sin\alpha < 25/24$, and summing both missing segments gives $\eta_A + \eta_B \le \frac{3}{2}\,\mathcal{H}^1(\Gamma_+)$ (Theorem~\ref{thm:calibration}), leaving a coercive per-level excess
+\[
+E_k \ge \frac{1}{2}\gamma_k^+ + 2\gamma_k^- + \xi_{B,k} \ge 0.
+\]
+Rather than appealing to the general Gauss--Green theorem for sets of finite perimeter, we calibrate with the exact harmonic 1-form $d\theta = (-y\,dx + x\,dy)/(x^2 + y^2)$ (the differential of $\theta(x, y) = \arctan(y/x)$) and prove the boundary identity from first principles by partitioning the complement $U = (\mathrm{int}(Q) \cap \{\ell > t_0\}) \setminus P_i$ into a finite grid of vertical trapezoids whose boundary line integrals telescope to zero.
+
+\item \textbf{Euclidean angle rigidity and reflected-branch elimination (Section~\ref{sec:rigidity}).} At depth $m$, the combined budget $c_m + d_m + \sum_{k < m} q^{k-m} E_k \le M^*$ is slightly larger than a single chord of the slender wedge $A_m$ across the neck $t \in (\rho, b) = (7/10, 399/401)$, so at most one seam can cross the neck completely; a coarea/pigeonhole lemma (Lemma~\ref{lem:slice-select}) therefore selects a single piece $P_{i_m}$ containing a large-measure set $T_m \subset (\rho, b)$ of full uncut cross-sections, with $i_m \notin \{i_0, \dots, i_{m-1}\}$. Mapping the two long legs of $A_m$ under $g_{i_m}$ and controlling all omitted seam pieces by the coercive excess bound $\sum_{k < m} q^k E_k$ forces $g_{i_m}$ to carry the two bounding rays of $A_m$ into two segments of the $(m + 3)$-segment decomposition of $\partial B_m \cup \bigcup_{k < m} \partial B_k$ meeting at exact angle $\delta$ (Lemmas~\ref{lem:ray-match}--\ref{lem:angle-delta}). There are only two possibilities:
+\begin{itemize}[leftmargin=1.5em]
+\item Either $g_{i_m}$ lands in an ancestor wedge $B_k$ ($k \le m$). If $k < m$, then $g_{i_m}(P_{i_m})$ occupies an apex slice of $B_k$ at depth $\tau = q^{m-k} t_m$, forcing $E_k \ge 2\tau\sin\delta$ and hence $q^{k-m} E_k \ge 2 t_m \sin\delta > 2\rho\sin\delta \approx 0.02711 > M^* \approx 0.02015$, a contradiction. Thus $k = m$, pinning $g_{i_m}$ to either the canonical orientation-preserving motion $g_m^{\mathrm{can}}$ or the angle-bisector reflection $g_m^{\mathrm{fl}}$.
+\item Here the asymmetry parameter $r = 1/400$ ($b = 399/401 < 1$) breaks the symmetry decisively. If $b$ were equal to $1$, then $A$ and $B$ would be congruent and $g_0^{\mathrm{fl}}$ would dissect $A$ into $B$ with zero cut length. For $b = 399/401$, however, the reflected overlap $P_{\mathrm{fl}} = A \cap R_\delta(B)$ requires cuts $e_{A,\mathrm{fl}}$ and $e_{B,\mathrm{fl}}$ of combined length $a_2 = 26600/1336533 \approx 0.01990224$, which (after applying the \emph{same} harmonic calibration Theorem~\ref{thm:calibration} to $P_{\mathrm{fl}}$) leaves a microscopic residual budget
+\[
+r_{\mathrm{fl}} := M^* - a_2 = \frac{1000}{4009599} \approx 0.0002494015 < \frac{1}{4000}.
+\]
+Yet the leftover triangle $A_{\mathrm{fl}} = A \setminus \mathrm{int}(P_{\mathrm{fl}})$ is an isosceles triangle of apex angle $\approx 28.9523^\circ$ and base $1 - b = 2/401 \approx 0.0049875$, whereas the leftover target triangle $B_{\mathrm{fl}} = B \setminus \mathrm{int}(R_\delta(P_{\mathrm{fl}}))$ is \emph{scalene} with legs $(b\,\ell_{\mathrm{fl}},\, \ell_{\mathrm{fl}})$ differing by $r = 1/400$ in ratio. Selecting the unique piece $P_j$ spanning $A_{\mathrm{fl}}$, matching its two $28.9523^\circ$ legs against all five segment directions on the target side pins $g_j$ uniquely up to reflection, and under both orientations an entire half of the base of $A_{\mathrm{fl}}$ protrudes below the line $y = 0$ outside $B$, forcing vertical cuts inside $A_{\mathrm{fl}}$ of length at least $\frac{2}{5}(1 - b) = 4/2005 \approx 0.001995 > 1/4000 > r_{\mathrm{fl}}$ (Proposition~\ref{prop:no-flip}).
+\end{itemize}
+
+Consequently $g_{i_m} = g_m^{\mathrm{can}}$ holds at every scale $m$, and the induction advances to $m + 1$ with the same threshold $M^*$ (Theorem~\ref{thm:scale-descent}). Setting $m = n + 1$ yields $n + 1$ pairwise distinct pieces among $n$ pieces, a contradiction.
+\end{enumerate}
+
+
+\section{Planar Segment Subdivision and the Perimeter--Seam Transposition Identity}\label{sec:transposition}
+
+\subsection{Euclidean Isometries, Similarities, and Strictly Convex Polygons}
+
+Identify $\mathbb{R}^2$ with the coordinate pairs $(x, y) = (\mathrm{px}(z), \mathrm{py}(z))$, with inner product $\langle u, v \rangle = u_x v_x + u_y v_y$, two-dimensional cross product $u \times v = u_x v_y - u_y v_x$, and Lagrange identity $\langle u, v \rangle^2 + (u \times v)^2 = \|u\|^2 \|v\|^2$. By evaluating an arbitrary isometry $g \in \mathrm{Isom}(\mathbb{R}^2)$ on the standard basis after translating $g(0)$ to $0$, every $g \in \mathrm{Isom}(\mathbb{R}^2)$ decomposes explicitly as
+\[
+g(x, y) = g(0) + O_{c, s, \varepsilon}(x, y), \qquad O_{c, s, \varepsilon}(x, y) = (c x - \varepsilon s y,\, s x + \varepsilon c y),
+\]
+for real numbers $c, s, \varepsilon$ satisfying $c^2 + s^2 = 1$ and $\varepsilon \in \{+1, -1\}$, with $O_{c,s,\varepsilon}(u) \times O_{c,s,\varepsilon}(v) = \varepsilon (u \times v)$.
+
+A \emph{similarity} $\Phi = (a, \lambda, R)$ consists of a translation vector $a \in \mathbb{R}^2$, a scale factor $\lambda > 0$, and a linear isometry $R \in \mathrm{O}(2)$, acting by $\Phi(z) = a + \lambda R(z)$ with inverse $\Phi^{-1}(w) = R^{-1}(\lambda^{-1}(w - a))$. By translation invariance, $\mathrm{O}(2)$-invariance, and positive homogeneity of Hausdorff measure,
+\[
+\mathcal{H}^1(\Phi(S)) = \lambda\,\mathcal{H}^1(S)
+\]
+for every subset $S \subset \mathbb{R}^2$, and $\Phi$ preserves closed and open segments, interiors, frontiers, and polygonal regions. Given two similarities $\Phi_A = (a_A, \lambda, R_A)$ and $\Phi_B = (a_B, \lambda, R_B)$ sharing the \emph{same} scale factor $\lambda > 0$, any Euclidean isometry $g \in \mathrm{Isom}(\mathbb{R}^2)$ conjugates to an isometry
+\[
+\mathcal{C}_{\Phi_A, \Phi_B}(g) := \Phi_B \circ g \circ \Phi_A^{-1} \in \mathrm{Isom}(\mathbb{R}^2),
+\]
+because the scale factors $\lambda$ and $\lambda^{-1}$ cancel: $\|\Phi_B(g(\Phi_A^{-1}(x))) - \Phi_B(g(\Phi_A^{-1}(y)))\| = \lambda \cdot \lambda^{-1} \|x - y\| = \|x - y\|$. Moreover, if $R_A$ and $R_B$ are both reflections ($\varepsilon_A = \varepsilon_B = -1$) and $g \in \mathrm{SE}(2)$ is orientation-preserving ($\varepsilon_g = +1$), then $\mathcal{C}_{\Phi_A, \Phi_B}(g)$ has orientation sign $\varepsilon_B \varepsilon_g \varepsilon_A = (-1)(+1)(-1) = +1$, hence lies in $\mathrm{SE}(2)$.
+
+For $k \ge 3$ and vertices $v : \mathbb{Z}/k\mathbb{Z} \to \mathbb{R}^2$, define the intersection of closed left half-planes
+\[
+\mathcal{P}(v) := \bigl\{z \in \mathbb{R}^2 : (v_{i+1} - v_i) \times (z - v_i) \ge 0 \text{ for all } i \in \mathbb{Z}/k\mathbb{Z}\bigr\},
+\]
+and say that $v$ is \emph{strictly counterclockwise} if $(v_{i+1} - v_i) \times (v_j - v_i) > 0$ whenever $j \neq i$ and $j \neq i + 1$.
+
+\begin{lemma}[Topology and perimeter of strictly counterclockwise polygons]\label{lem:ccw-polygon}
+If $v : \mathbb{Z}/k\mathbb{Z} \to \mathbb{R}^2$ ($k \ge 3$) is strictly counterclockwise, then $\mathcal{P}(v)$ is a convex simple polygon with
+\[
+\mathrm{int}(\mathcal{P}(v)) = \bigl\{z : \forall i,\ (v_{i+1} - v_i) \times (z - v_i) > 0\bigr\}, \qquad \partial\mathcal{P}(v) = \bigcup_{i=0}^{k-1} [v_i, v_{i+1}],
+\]
+pairwise disjoint open edges $(v_i, v_{i+1})$, and perimeter $\mathcal{H}^1(\partial\mathcal{P}(v)) = \sum_{i=0}^{k-1} \|v_{i+1} - v_i\|$.
+\end{lemma}
+
+\begin{proof}
+The centroid $c = \frac{1}{k} \sum_{j=0}^{k-1} v_j$ satisfies $(v_{i+1} - v_i) \times (c - v_i) > 0$ for every $i$, giving $\mathrm{int}(\mathcal{P}(v)) \neq \emptyset$, and convexity together with the strict half-plane inequalities yields the characterizations of $\mathrm{int}(\mathcal{P}(v))$, $\overline{\mathrm{int}(\mathcal{P}(v))} = \mathcal{P}(v)$, and $\partial\mathcal{P}(v) = \bigcup_i [v_i, v_{i+1}]$, as well as compactness via the positive continuous gauge function
+\[
+\rho(u) := \max_{0 \le i < k} \frac{(v_{i+1} - v_i) \times u}{(v_{i+1} - v_i) \times (c - v_i)} > 0 \qquad (u \in S^1).
+\]
+The star-shaped radial map $\Psi : \overline{B}(0, 1) \to \mathcal{P}(v)$ defined by $\Psi(0) = c$ and $\Psi(w) = c + (\|w\| / \rho(w/\|w\|))\,w$ for $w \neq 0$ is a continuous bijection between compact Hausdorff spaces, hence a homeomorphism, proving that $\mathcal{P}(v)$ is a simple polygon. Since $\mathcal{H}^1(\{x\}) = 0$ and $\mathcal{H}^1((x, y)) = \mathcal{H}^1([x, y]) = \|y - x\|$, pairwise disjointness of the open edges $(v_i, v_{i+1})$ gives $\mathcal{H}^1(\partial\mathcal{P}(v)) = \sum_{i=0}^{k-1} \|v_{i+1} - v_i\|$.
+\end{proof}
+
+\subsection{Refined Segment Decomposition and the Seam Double-Counting Identity}
+
+To prove Gashkov's transposition identity without restricting pieces to be convex or simply connected, we refine any finite family of segments into pairwise disjoint open atomic subsegments and a finite vertex set.
+
+\begin{lemma}[Atomic subdivision of a finite segment family]\label{lem:atomic-subdiv}
+Let $[u_0, v_0], \dots, [u_{M-1}, v_{M-1}] \subset \mathbb{R}^2$ be closed segments. There exist a finite collection of open segments $e_a = (p_a, q_a)$ ($a = 0, \dots, K-1$) with $p_a \neq q_a$ and a finite set $F \subset \mathbb{R}^2$ such that:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item $e_a \cap e_b = \emptyset$ for $a \neq b$;
+\item $\bigcup_{j=0}^{M-1} [u_j, v_j] = F \cup \bigcup_{a=0}^{K-1} e_a$; and
+\item for every $a$ and every $j$, either $e_a \subset [u_j, v_j]$ or $e_a \cap [u_j, v_j] = \emptyset$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+For each non-degenerate segment $s_j = [u_j, v_j]$, collect the finite set $T_j \subset [0, 1]$ consisting of $0, 1$, every parameter $t \in [0, 1]$ at which an endpoint $u_\ell$ or $v_\ell$ lies on $s_j$, and every parameter $t \in [0, 1]$ at which a non-parallel segment $s_\ell$ intersects the line through $u_j, v_j$. Sorting $T_j$ cuts $s_j$ into consecutive open subsegments and puts all division points into the finite set $F$. Each resulting open subsegment satisfies the dichotomy (3) against every $s_\ell$: if it meets $s_\ell$ and $s_\ell$ is non-parallel, the unique line intersection lies in $T_j$; if $s_\ell$ is collinear, neither $u_\ell$ nor $v_\ell$ can lie inside the open subsegment, forcing containment. Consequently any two subsegments from the pooled list are either identical (up to endpoint reversal) or disjoint; deduplicating yields pairwise disjoint atomic segments $e_0, \dots, e_{K-1}$.
+\end{proof}
+
+\begin{lemma}[Seam double-counting for polygonal partitions]\label{lem:double-count}
+Let $X \subset \mathbb{R}^2$ be a polygonal region, and let $Q_0, \dots, Q_{n-1}$ be polygonal regions covering $X$ with pairwise disjoint interiors. Set $\Sigma = (\bigcup_{i=0}^{n-1} \partial Q_i) \setminus \partial X$. Then $\mathcal{H}^1(\partial X) < \infty$, $\mathcal{H}^1(\Sigma) < \infty$, each $\mathcal{H}^1(\partial Q_i) < \infty$, and
+\[
+\sum_{i=0}^{n-1} \mathcal{H}^1(\partial Q_i) = \mathcal{H}^1(\partial X) + 2\,\mathcal{H}^1(\Sigma).
+\]
+\end{lemma}
+
+\begin{proof}
+Pool the boundary segments of $\partial X$ together with those of $\partial Q_0, \dots, \partial Q_{n-1}$, and apply Lemma~\ref{lem:atomic-subdiv} to obtain pairwise disjoint open segments $e_0, \dots, e_{K-1}$ and a finite set $F$ (with $\mathcal{H}^1(F) = 0$). By dichotomy (3), for each atom $e_a$ the multiplicity
+\[
+\mu(a) := \#\bigl\{i \in \{0, \dots, n-1\} : e_a \subset \partial Q_i\bigr\}
+\]
+counts the pieces whose frontier contains $e_a$, and splitting $\partial Q_i$ over atoms gives $\sum_{i=0}^{n-1} \mathcal{H}^1(\partial Q_i) = \sum_{a=0}^{K-1} \mu(a)\,\mathcal{H}^1(e_a)$, while $\mathcal{H}^1(\partial X) = \sum_{e_a \subset \partial X} \mathcal{H}^1(e_a)$ and $\mathcal{H}^1(\Sigma) = \sum_{e_a \not\subset \partial X,\, \mu(a) \ge 1} \mathcal{H}^1(e_a)$. Hence it suffices to show that for every atom $e_a = (p_a, q_a)$:
+\[
+\mu(a) = 1 \quad \text{if } e_a \subset \partial X, \qquad \mu(a) = 2 \quad \text{if } e_a \not\subset \partial X \text{ and } \mu(a) \ge 1.
+\]
+Let $z = \frac{1}{2}(p_a + q_a) \in e_a$ be the midpoint and $\nu \in S^1$ be a unit normal to $q_a - p_a$. Since $z \notin F$ and $e_0, \dots, e_{K-1}$ are closed away from $F$, there exists $\varepsilon > 0$ such that the two open half-disks
+\[
+H_\pm := \bigl\{w \in B(z, \varepsilon) : \pm\langle w - z, \nu \rangle > 0\bigr\}
+\]
+are connected and disjoint from $\partial X \cup \bigcup_{i=0}^{n-1} \partial Q_i$. For each sign $\sigma \in \{+, -\}$ and each $i$, connectedness of $H_\sigma$ and $H_\sigma \cap \partial Q_i = \emptyset$ imply that either $H_\sigma \subset \mathrm{int}(Q_i)$ or $H_\sigma \cap Q_i = \emptyset$. By pairwise disjointness of $\mathrm{int}(Q_i)$, at most one index $i$ can satisfy $H_\sigma \subset \mathrm{int}(Q_i)$; conversely, if $H_\sigma \cap X \neq \emptyset$, then $H_\sigma \subset \mathrm{int}(X) \subset \bigcup_i Q_i$ forces a unique index $i_\sigma$ with $H_\sigma \subset \mathrm{int}(Q_{i_\sigma})$ (since the remaining pieces do not meet $H_\sigma$). Furthermore, an index $i$ satisfies $z \in \partial Q_i$ if and only if $Q_i$ contains exactly one of $H_+$ and $H_-$: indeed, regular closedness $\overline{\mathrm{int}(Q_i)} = Q_i$ shows that if $z \in Q_i$ then $\mathrm{int}(Q_i)$ intersects $B(z, \varepsilon) \setminus e_a = H_+ \cup H_-$, while if both $H_+$ and $H_-$ lie in $Q_i$ then the entire closed-segment-stuffed ball $B(z, \varepsilon) \subset H_+ \cup H_- \cup e_a \subset \overline{H_+ \cup H_-} \subset Q_i$ puts $z \in \mathrm{int}(Q_i)$, contradicting $z \in \partial Q_i$.
+
+\begin{itemize}[leftmargin=1.8em]
+\item If $e_a \subset \partial X$, then regular closedness of $X$ implies that $X$ contains exactly one of $H_+, H_-$ (if neither, $z \notin \overline{\mathrm{int}(X)}$; if both, $B(z, \varepsilon) \subset X$ so $z \in \mathrm{int}(X)$). That single interior half-disk is contained in a unique $Q_{i_\sigma}$, whereas no $Q_i$ meets the exterior half-disk, so $\mu(a) = 1$.
+\item If $e_a \not\subset \partial X$ and $\mu(a) \ge 1$, then $z \in X \setminus \partial X = \mathrm{int}(X)$, so both $H_+$ and $H_-$ lie in $\mathrm{int}(X)$ and yield unique indices $i_+, i_-$ with $H_+ \subset \mathrm{int}(Q_{i_+})$ and $H_- \subset \mathrm{int}(Q_{i_-})$. If $i_+ = i_-$, then $B(z, \varepsilon) \subset Q_{i_+}$ puts $z \in \mathrm{int}(Q_{i_+})$ and disjointness from all other $Q_j$ gives $\mu(a) = 0$, a contradiction. Thus $i_+ \neq i_-$ and $\{i : e_a \subset \partial Q_i\} = \{i_+, i_-\}$, so $\mu(a) = 2$.
+\end{itemize}
+\end{proof}
+
+\begin{proposition}[Perimeter--seam transposition identity; cf. Gashkov \cite{Gashkov2021}]\label{prop:transposition}
+Let $A, B \subset \mathbb{R}^2$ be polygonal regions and $D$ an equidissection from $A$ to $B$. Then $\mathcal{H}^1(\Sigma_A(D)) < \infty$, $\mathcal{H}^1(\Sigma_B(D)) < \infty$, and
+\[
+\mathcal{H}^1(\partial A) + 2\,\mathcal{H}^1(\Sigma_A(D)) = \mathcal{H}^1(\partial B) + 2\,\mathcal{H}^1(\Sigma_B(D)).
+\]
+\end{proposition}
+
+\begin{proof}
+Apply Lemma~\ref{lem:double-count} to $\{P_i\}$ covering $A$ and to $\{g_i(P_i)\}$ covering $B$, using isometry invariance $\mathcal{H}^1(\partial(g_i(P_i))) = \mathcal{H}^1(g_i(\partial P_i)) = \mathcal{H}^1(\partial P_i)$.
+\end{proof}
+
+
+\section{The Self-Similar Triangle Pair, Seven-Piece Convex Base Dissection, and Upper Bound}\label{sec:upper}
+
+\subsection{Exact Coordinates and Contracting Reflections}
+
+Fix $q = 1/100$, $r = 1/400$, and $b = 399/401$, with side lengths
+\[
+(a_0, a_1, a_2) = \Bigl(1,\, \frac{1330133}{1336533},\, \frac{26600}{1336533}\Bigr), \qquad (b_0, b_1, b_2) = \Bigl(\frac{399}{401},\, \frac{10001}{9999},\, \frac{200}{9999}\Bigr),
+\]
+and angle $\delta \in (0, \pi/2)$ defined by $\cos\delta = 533283333/533383333$ and $\sin\delta = \sqrt{1 - \cos^2\delta}$, which satisfies the rational enclosure
+\[
+\frac{1936}{100000} < \sin\delta < \frac{1937}{100000}.
+\]
+Write $u = (\cos\delta, \sin\delta)$ and introduce oblique coordinates $\sigma(x, y) := x e_1 + y u = (x + y\cos\delta,\, y\sin\delta)$, for which $\sigma(x_1, y_1) \times \sigma(x_2, y_2) = (x_1 y_2 - y_1 x_2)\sin\delta$ and $\det(D\sigma) = \sin\delta$. In these coordinates,
+\[
+O = \sigma(0, 0), \quad V_0 = \sigma(1, 0), \quad V_1 = \sigma(0, a_1), \quad W_1 = \sigma(b_1, 0), \quad W_0 = \sigma(0, b_0),
+\]
+and $A = \mathcal{P}(O, V_0, V_1)$, $B = \mathcal{P}(O, W_1, W_0)$. By Lemma~\ref{lem:ccw-polygon}, both $A$ and $B$ are simple polygons, with $\mathrm{vol}(A) = \frac{1}{2} a_0 a_1 \sin\delta = \frac{1}{2} b_0 b_1 \sin\delta = \mathrm{vol}(B)$ via the linear map $\sigma$ applied to the standard right triangle, and perimeters
+\[
+\mathcal{H}^1(\partial A) = a_0 + a_1 + a_2 = \frac{26666}{13233}, \qquad \mathcal{H}^1(\partial B) = b_0 + b_1 + b_2 = \frac{80002}{39699}.
+\]
+Defining the critical constants
+\[
+c^* := \frac{1}{99}, \qquad d^* := \frac{133}{13233} = b\,c^*, \qquad M^* := c^* + d^* = \frac{800}{39699},
+\]
+direct arithmetic gives the two fundamental balance relations
+\[
+\mathcal{H}^1(\partial A) + 2 c^* = \mathcal{H}^1(\partial B) + 2 d^*, \qquad M^* = q(1 + b) + q M^*.
+\]
+
+The crossing point $I = (1 - s) V_0 + s V_1$ with $s = (1 - q^2)/2 = 9999/20000$ equals $\sigma(1 - s,\, s a_1)$ and also satisfies $I = s W_1 + (1 - s) W_0$ because $(1 - s)/b_1 = (1 + q^2)/(2 b_1) = (1 - q^2)/2 = s$ and $s a_1 / b_0 = s b_1 = (1 + q^2)/2 = 1 - s$. The quadrilateral $P = \mathcal{P}(O, V_0, I, W_0)$ is strictly counterclockwise, with
+\[
+\|I - W_0\| = q = \frac{1}{100}, \qquad \|V_0 - I\| = q b = \frac{399}{40100}, \qquad \|V_1 - I\| = q a_1, \qquad \|W_1 - I\| = q b_1.
+\]
+Let $e_{A,\mathrm{dir}} = (W_0 - I)/q$ and $e_{B,\mathrm{dir}} = (W_1 - I)/(q b_1)$ be the resulting unit vectors, and define two orientation-reversing similarities of identical scale $q = 1/100$:
+\[
+\varphi_A(z) := I + q\,O_{(e_{A,\mathrm{dir}})_x,\, (e_{A,\mathrm{dir}})_y,\, -1}(z), \qquad \varphi_B(z) := I + q\,O_{(e_{B,\mathrm{dir}})_x,\, (e_{B,\mathrm{dir}})_y,\, -1}(z).
+\]
+
+\begin{lemma}[Self-similar peel-off decompositions]\label{lem:peel-off}
+The similarities $\varphi_A$ and $\varphi_B$ satisfy
+\[
+\varphi_A(O) = I, \quad \varphi_A(V_0) = W_0, \quad \varphi_A(V_1) = V_1; \qquad \varphi_B(O) = I, \quad \varphi_B(W_1) = W_1, \quad \varphi_B(W_0) = V_0.
+\]
+Writing $A_1 = \varphi_A(A) = \mathcal{P}(I, V_1, W_0)$ and $B_1 = \varphi_B(B) = \mathcal{P}(I, V_0, W_1)$, we have
+\[
+A = P \cup A_1, \quad \mathrm{int}(P) \cap \mathrm{int}(A_1) = \emptyset; \qquad B = P \cup B_1, \quad \mathrm{int}(P) \cap \mathrm{int}(B_1) = \emptyset.
+\]
+Moreover, the double iterates act as pure homotheties about the fixed vertices $V_1$ and $W_1$:
+\[
+\varphi_A^2(z) = V_1 + q^2(z - V_1), \qquad \varphi_B^2(z) = W_1 + q^2(z - W_1).
+\]
+\end{lemma}
+
+\begin{proof}
+Evaluating $\varphi_A$ at $O$ and $V_0 = e_1$ yields $I$ and $I + q e_{A,\mathrm{dir}} = W_0$ directly, and the Law of Cosines identity $\langle W_0 - I, V_1 - I \rangle = q^2 a_1 \cos\delta$ together with $(W_0 - I) \times (V_1 - I) = -q^2 a_1 \sin\delta$ implies $\varphi_A(V_1) = V_1$; the calculation for $\varphi_B$ is analogous. In oblique coordinates $\sigma(x, y)$, the lines through $(I, W_0)$ and $(V_0, I)$ separate $P$ from $A_1$ within $A$ and $P$ from $B_1$ within $B$ respectively, yielding the two interior-disjoint unions. Finally, any reflection similarity of scale $q$ has linear part an involution in $\mathrm{O}(2)$, so its square is a homothety of ratio $q^2$ around its fixed point.
+\end{proof}
+
+\subsection{Explicit Seven-Piece Convex Orientation-Preserving Base Dissection}
+
+To seed the self-similar recursion without importing a formalization of the general Wallace--Bolyai--Gerwien theorem (and while guaranteeing convex pieces and orientation-preserving motions), we construct an explicit seven-piece equidissection $D_0$ from $A$ to $B$ using only translations and half-turns ($180^\circ$ rotations $\rho_c(z) = c - z$).
+
+Set $h_A = a_1/2$ and $h_B = b_0/2$, so that $a_0 h_A = b_1 h_B$ and $h_B < h_A < 2 h_B$, while $d := b_1 - a_0 = 2/9999 > 0$ is small. In oblique coordinates $\sigma(x, y)$:
+
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item Cutting $A$ along its midline $y = h_A$ and applying the half-turn $z \mapsto \sigma(1, 2 h_A) - z$ to the apex triangle $\{x \ge 0,\, y \ge h_A,\, x + y/a_1 \le 1\}$ folds $A$ into the parallelogram $\Pi_A = \sigma([0, 1] \times [0, h_A])$, split along its diagonal $y = 2 h_A(1 - x)$.
+\item Symmetrically, the target parallelogram $\Pi_B = \sigma([0, b_1] \times [0, h_B])$ folds into $B$ via the half-turn $z \mapsto \sigma(b_1, 2 h_B) - z$ applied above the diagonal $y = 2 h_B(1 - x/b_1)$.
+\item Since $1 < b_1 < 2$ and $h_B < h_A < 2 h_B$, a single staircase translation passes from $\Pi_A$ to $\Pi_B$: the horizontal slab $[0, 1] \times [0, h_B]$ sits inside $\Pi_B$, the classic staircase cut along the segment joining $(0, h_A)$ to $(1, h_A - h_B)$ (with slope $-h_B = -h_A/b_1$, joining the top-left corner of $\Pi_A$ to the point $(d, h_B)$ because $h_A - d h_B = h_B(b_1 - d) = h_B$) splits $\Pi_A$ into the pentagon/triangle below $y = h_A - h_B x$ (kept fixed below $y = h_B$), the small corner triangle $\mathrm{conv}\{(0, h_B), (d, h_B), (0, h_A)\}$ (translated by $(1, -h_B)$ onto $\mathrm{conv}\{(1, 0), (b_1, 0), (1, h_A - h_B)\}$), and the upper-right wedge above $y = h_A - h_B x$ (translated by $(d, h_B - h_A)$ into the upper-right region of $\Pi_B$).
+\end{enumerate}
+
+Overlaying the source diagonal $y = 2 h_A(1 - x)$ and the pulled-back target diagonal produces the three interior intersection parameters
+\[
+x_{\mathrm{top}} = \frac{b_1}{2} - d, \qquad x_{LM} = \frac{b_1}{2 b_1 - 1}, \quad y_{LM} = h_A\Bigl(1 - \frac{x_{LM}}{b_1}\Bigr),
+\]
+\[
+k_0 = 2 h_B\Bigl(1 - \frac{d}{b_1}\Bigr) + h_A - h_B, \qquad x_{KM} = \frac{k_0 - 2 h_A}{-3 h_A + h_B + k_0}, \quad y_{KM} = 2 h_A(1 - x_{KM}),
+\]
+and cuts $\Pi_A$ into seven strictly counterclockwise convex polygons $R_0, \dots, R_6$ (five triangles, one quadrilateral, and one pentagon): four pieces $R_0, R_1, R_2, R_3$ lie below the source diagonal (hence sit directly in $A$), and three pieces $R_4, R_5, R_6$ lie above the source diagonal (hence pull back into the upper half of $A$ by the half-turn $(x, y) \mapsto (1 - x, 2 h_A - y)$). Each piece maps into $B$ by a composition of translations and half-turns, hence by an element of $\mathrm{SE}(2)$. Direct verification in oblique coordinates confirms strict counterclockwise orientation (so every piece is a convex simple polygon by Lemma~\ref{lem:ccw-polygon}), exact covering of $A$ and $B$, and pairwise disjointness of source and target interiors via explicit separating edges. By Proposition~\ref{prop:transposition}, $C_0 := \mathrm{cost}(D_0) < \infty$.
+
+\subsection{Inductive Refinement and Sharp Upper Bound}
+
+\begin{proposition}[Self-similar refinement and geometric convergence to $1/99$]\label{prop:upper-bound}
+Given any equidissection $D = (n, \{P_i\}, \{g_i\})$ from $A$ to $B$, define $\mathcal{S}(D)$ with $n + 1$ pieces by setting
+\[
+P'_0 = P, \quad g'_0 = \mathrm{id}_{\mathbb{R}^2}; \qquad P'_{i+1} = \varphi_A(P_i), \quad g'_{i+1} = \varphi_B \circ g_i \circ \varphi_A^{-1} \quad (0 \le i < n).
+\]
+Then $\mathcal{S}(D)$ is a valid equidissection from $A$ to $B$ satisfying
+\[
+\mathrm{cost}(\mathcal{S}(D)) \le q + q\,\mathrm{cost}(D),
+\]
+and $\mathcal{S}(D)$ is convex and orientation-preserving whenever $D$ is. Consequently, for every $N \ge 0$, the $(7 + N)$-piece equidissection $D_N := \mathcal{S}^N(D_0)$ is convex and orientation-preserving and satisfies
+\[
+\mathrm{cost}(D_N) \le c^*(1 - q^N) + q^N C_0 < \frac{1}{99} + \frac{C_0}{100^N}.
+\]
+In particular, for every $\varepsilon > 0$ there exists a convex, orientation-preserving equidissection $D$ from $A$ to $B$ with $\mathrm{cost}(D) < 1/99 + \varepsilon$.
+\end{proposition}
+
+\begin{proof}
+Validity of $\mathcal{S}(D)$ follows from Lemma~\ref{lem:peel-off} together with $\mathcal{C}_{\varphi_A, \varphi_B}(g_i) \in \mathrm{Isom}(\mathbb{R}^2)$, and orientation-preservation follows because both $\varphi_A$ and $\varphi_B$ reverse orientation and have equal scale $q$. For the cut locus, every point of $\Sigma_A(\mathcal{S}(D))$ lies either in $\partial P \setminus \partial A \subset [I, W_0]$ or in $\varphi_A(\partial P_i) \setminus \partial A$. Since $\varphi_A([O, V_1]) = [I, V_1] \subset [V_0, V_1] \subset \partial A$ and $\varphi_A([V_0, V_1]) = [W_0, V_1] \subset [O, V_1] \subset \partial A$, any point $w = \varphi_A(z)$ with $z \in \partial A$ either belongs to $\partial A$ or satisfies $z \in [O, V_0]$, in which case $w \in [I, W_0]$. Therefore
+\[
+\Sigma_A(\mathcal{S}(D)) \subset [I, W_0] \cup \varphi_A(\Sigma_A(D)),
+\]
+so subadditivity and $\mathcal{H}^1(\varphi_A(\Sigma_A(D))) = q\,\mathcal{H}^1(\Sigma_A(D))$ give $\mathrm{cost}(\mathcal{S}(D)) \le \|W_0 - I\| + q\,\mathrm{cost}(D) = q + q\,\mathrm{cost}(D)$. Induction on $N$ yields $\mathrm{cost}(D_N) \le c^*(1 - q^N) + q^N C_0$ using $q + q c^*(1 - q^N) = c^*(1 - q^{N+1})$ (since $c^* = q/(1 - q)$), and $q^N C_0 \to 0$ as $N \to \infty$ gives the final claim.
+\end{proof}
+
+
+\section{Harmonic Polar-Angle Calibration via Vertical-Slab Telescoping}\label{sec:calibration}
+
+\subsection{The Polar-Angle Potential and Oriented Segment Bounds}
+
+For $z = (x, y)$ in the open right half-plane $\{x > 0\}$, define the polar angle
+\[
+\theta(z) := \arctan\Bigl(\frac{y}{x}\Bigr), \qquad \Delta\theta(p, q) := \theta(q) - \theta(p).
+\]
+Because $\theta$ is the imaginary part of $\log(x + i y)$, its differential $d\theta = (-y\,dx + x\,dy)/(x^2 + y^2)$ satisfies two decisive estimates in the sector near $e_1$:
+
+\begin{itemize}[leftmargin=1.8em]
+\item \textbf{Comass bound.} At every $z = (x, y)$ with $x > 0$, $\|\nabla\theta(z)\| = \|z\|^{-1}$. For any segment $[p, q] \subset \{z : \mathrm{px}(z) \ge x_0\}$ with $x_0 > 0$, applying the one-dimensional mean value theorem to $f(t) = \theta((1 - t)p + t q)$ on $[0, 1]$ yields a point $z_t = (1 - t)p + t q$ with
+\[
+|\Delta\theta(p, q)| = \frac{|x_t(q_y - p_y) - y_t(q_x - p_x)|}{x_t^2 + y_t^2} \le \frac{\|q - p\|}{\sqrt{x_t^2 + y_t^2}} \le \frac{\|q - p\|}{x_0}.
+\]
+\item \textbf{Orientation-selective lower bound.} Along any subsegment $[p, q]$ contained in an oriented segment $[E, F] \subset \{z : \mathrm{px}(z) > 0\}$ with the same orientation ($q - p = \lambda(F - E)$, $\lambda > 0$), we have
+\[
+x_t(q_y - p_y) - y_t(q_x - p_x) = E \times (q - p) = \frac{\|q - p\|}{\|F - E\|}\,(E \times F),
+\]
+so if $E \times F \ge \kappa\,\|F - E\|\,\max(\|E\|^2, \|F\|^2)$ for some $\kappa > 0$, then convexity of $\|\cdot\|^2$ gives $\|z_t\|^2 \le \max(\|E\|^2, \|F\|^2)$ and hence
+\[
+\Delta\theta(p, q) \ge \kappa\,\|q - p\|.
+\]
+Notice also that along every subsegment of the rays $\mathbb{R}_{\ge 0} e_1$ and $\mathbb{R}_{\ge 0} u$, we have $E \times F = 0$ and $\Delta\theta(p, q) = 0$ vanishes identically.
+\end{itemize}
+
+\subsection{Abstract Calibrated Quadrilaterals and Vertical-Slab Green Identity}
+
+To treat both the canonical quadrilateral $P = \mathcal{P}(O, V_0, I, W_0)$ and the reflected quadrilateral $P_{\mathrm{fl}} = \mathcal{P}(O, W_0^{\mathrm{fl}}, I_{\mathrm{fl}}, V_1)$ uniformly, define the angle-bisector coordinate functional
+\[
+\ell(z) := \mathrm{px}(z) + \tan\Bigl(\frac{\delta}{2}\Bigr)\,\mathrm{py}(z), \qquad \tan\Bigl(\frac{\delta}{2}\Bigr) = \frac{\sin\delta}{1 + \cos\delta},
+\]
+which is Lipschitz with constant $L_\ell = \sqrt{1 + \tan^2(\delta/2)} = \sec(\delta/2) < 1.0001$ and takes the constant value $t$ along the cross-section
+\[
+\sigma_t := [t V_0,\, t u], \qquad \mathring{\sigma}_t := (t V_0,\, t u),
+\]
+since $\ell(t V_0) = t$ and $\ell(t u) = t(\cos\delta + \sin^2\delta/(1 + \cos\delta)) = t$. Fix the neck cutoff $\rho := 7/10$.
+
+\begin{definition}[Calibrated quadrilateral]\label{def:cal-quad}
+A \emph{calibrated quadrilateral} $\mathcal{C} = (x_{\mathrm{bot}}, y_{\mathrm{top}}, v_{\mathrm{mid}})$ consists of $x_{\mathrm{bot}}, y_{\mathrm{top}} \in [b, 3/2)$ and a vertex $v_{\mathrm{mid}} \in (0, 3/2) \times (0, 1/2)$ such that $v = (O,\, v_{\mathrm{bot}},\, v_{\mathrm{mid}},\, v_{\mathrm{top}})$ with $v_{\mathrm{bot}} = (x_{\mathrm{bot}}, 0)$ and $v_{\mathrm{top}} = y_{\mathrm{top}} u$ is strictly counterclockwise, $\ell(v_{\mathrm{mid}}) > b$, $\mathrm{px}(v_{\mathrm{mid}}) \neq x_{\mathrm{bot}}$, $\mathrm{px}(v_{\mathrm{mid}}) \neq y_{\mathrm{top}}\cos\delta$, and the two forward edges $e_1 = [v_{\mathrm{bot}}, v_{\mathrm{mid}}]$ and $e_2 = [v_{\mathrm{mid}}, v_{\mathrm{top}}]$ obey the calibration lower bounds
+\[
+v_{\mathrm{bot}} \times v_{\mathrm{mid}} \ge \frac{24}{25}\,\|v_{\mathrm{mid}} - v_{\mathrm{bot}}\|\,\max\bigl(\|v_{\mathrm{bot}}\|^2, \|v_{\mathrm{mid}}\|^2\bigr),
+\]
+\[
+v_{\mathrm{mid}} \times v_{\mathrm{top}} \ge \frac{24}{25}\,\|v_{\mathrm{top}} - v_{\mathrm{mid}}\|\,\max\bigl(\|v_{\mathrm{mid}}\|^2, \|v_{\mathrm{top}}\|^2\bigr).
+\]
+\end{definition}
+
+Both $\mathcal{C}_P = (1, b_0, I)$ and $\mathcal{C}_{P_{\mathrm{fl}}} = (b, a_1, I_{\mathrm{fl}})$ are calibrated quadrilaterals: along $[V_0, I]$ and $[I, W_0]$, the normalized radial cross products $(E \times F)/(\|F - E\|\max(\|E\|^2, \|F\|^2))$ are approximately $0.968 > 0.96 = 24/25$, and along $[W_0^{\mathrm{fl}}, I_{\mathrm{fl}}]$ and $[I_{\mathrm{fl}}, V_1]$ they are approximately $0.968$ and $0.973$, both strictly above $24/25 = 0.96$, while for every $z \in Q$ with $\ell(z) \ge \rho = 7/10$, convexity gives $0 \le \mathrm{py}(z) \le 1/2$ and $\tan(\delta/2) < 1/100$, hence $\mathrm{px}(z) = \ell(z) - \tan(\delta/2)\,\mathrm{py}(z) \ge 7/10 - 1/200 = 139/200 > 25/36$, so the ratio of inverse comass to calibration satisfies $(1/\mathrm{px}(z))/(24/25) \le (36/25)/(24/25) = 3/2$.
+
+\begin{theorem}[Coercive harmonic calibration]\label{thm:calibration}
+Let $\mathcal{C} = (x_{\mathrm{bot}}, y_{\mathrm{top}}, v_{\mathrm{mid}})$ be a calibrated quadrilateral of region $Q$, let $t_0 \in (\rho, b)$, and let $P_0 \subset \mathbb{R}^2$ be a closed set whose frontier $\partial P_0 = \bigcup_{r=0}^{m-1} [p_r, q_r]$ is a finite union of segments, such that:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item the open cross-section $\mathring{\sigma}_{t_0}$ lies in $\mathrm{int}(P_0)$;
+\item $\mathrm{int}(P_0)$ is disjoint from $(v_{\mathrm{bot}}, v_{\mathrm{mid}}) \cup (v_{\mathrm{mid}}, v_{\mathrm{top}})$; and
+\item $\mathcal{H}^1(\Gamma_+) < \infty$, where $\Gamma_+ := \partial P_0 \cap (\mathrm{int}(Q) \cap \{z : \ell(z) > t_0\})$.
+\end{enumerate}
+
+Then the uncovered portions of the two forward edges satisfy
+\[
+\mathcal{H}^1\bigl((v_{\mathrm{bot}}, v_{\mathrm{mid}}) \setminus \partial P_0\bigr) + \mathcal{H}^1\bigl((v_{\mathrm{mid}}, v_{\mathrm{top}}) \setminus \partial P_0\bigr) \le \frac{3}{2}\,\mathcal{H}^1(\Gamma_+).
+\]
+\end{theorem}
+
+\begin{proof}
+Consider the open pocket $U := (\mathrm{int}(Q) \cap \{z : \ell(z) > t_0\}) \setminus P_0$. Its frontier satisfies
+\[
+\partial U \subset \partial Q \cup \sigma_{t_0} \cup \partial P_0 = \bigcup_{r=0}^{4+m} [u_r, w_r],
+\]
+where $[u_0, w_0], \dots, [u_3, w_3]$ are the four edges of $Q$, $[u_4, w_4] = \sigma_{t_0}$, and $[u_{5+i}, w_{5+i}] = [p_i, q_i]$ for $0 \le i < m$. Also every $z \in \overline{U}$ has $\ell(z) \ge t_0 > \rho$ and hence $\mathrm{px}(z) \ge 25/36$ (the exact threshold built into $\mathcal{C}$).
+
+\textbf{Step 1 (Vertical-slab trapezoidal decomposition).} Form the finite set $X_{\mathrm{fin}} \subset \mathbb{R}$ consisting of a strict bounding abscissa on each side of $Q$, all endpoint abscissae $\mathrm{px}(u_r), \mathrm{px}(w_r)$ for $0 \le r < 5 + m$, and all intersection abscissae of pairs of non-parallel, non-vertical segments $[u_r, w_r], [u_{r'}, w_{r'}]$. Sort $X_{\mathrm{fin}}$ as $x_0 < x_1 < \dots < x_K$. On each open vertical slab $(x_j, x_{j+1})$, every non-vertical segment $[u_r, w_r]$ spanning the slab is the graph of an affine function $y = \alpha x + \beta$, and no two distinct such graphs cross inside $(x_j, x_{j+1})$ (otherwise their intersection abscissa would belong to $X_{\mathrm{fin}}$). Adjoining lower and upper constant guard lines bounding $Q$ and sorting by value at the slab midpoint $(x_j + x_{j+1})/2$ gives affine functions $L_{j,0} < L_{j,1} < \dots < L_{j,N_j-1}$ on $(x_j, x_{j+1})$ (padded cleanly to a uniform count $N$ across slabs) and open trapezoids
+\[
+T_{j,k} := \bigl\{(x, y) : x_j < x < x_{j+1},\ L_{j,k}(x) < y < L_{j,k+1}(x)\bigr\}.
+\]
+Each $T_{j,k}$ is convex (hence connected) and disjoint from every $[u_r, w_r]$, therefore disjoint from $\partial U$; thus either $T_{j,k} \subset U$ (call $(j, k)$ \emph{active}) or $T_{j,k} \cap U = \emptyset$.
+
+\textbf{Step 2 (Exact discrete Green cancellation).} Writing $p_{j,i}^- = (x_j, L_{j,i}(x_j))$ and $p_{j,i}^+ = (x_{j+1}, L_{j,i}(x_{j+1}))$, the counterclockwise circulation of $\Delta\theta$ around every single trapezoid $T_{j,k}$ vanishes identically:
+\[
+\Delta\theta(p_{j,k}^-, p_{j,k}^+) + \Delta\theta(p_{j,k}^+, p_{j,k+1}^+) + \Delta\theta(p_{j,k+1}^+, p_{j,k+1}^-) + \Delta\theta(p_{j,k+1}^-, p_{j,k}^-) = 0.
+\]
+Summing over all active pairs $(j, k)$ and rearranging by horizontal interfaces $(j, i)$ and interior vertical grid lines $x_g$ ($1 \le g \le K - 1$) yields
+\[
+\sum_{j=0}^{K-1} \sum_{i=0}^{N-1} \tau^{\mathrm{nv}}_{j,i} = -\sum_{g=1}^{K-1} \tau^{\mathrm{v}}_g,
+\]
+where $\tau^{\mathrm{nv}}_{j,i}$ equals $\Delta\theta(p_{j,i}^-, p_{j,i}^+)$ if $(j, i)$ is active and $(j, i-1)$ is inactive, equals $\Delta\theta(p_{j,i}^+, p_{j,i}^-)$ if $(j, i-1)$ is active and $(j, i)$ is inactive, and equals $0$ when both adjacent trapezoids have the same activity (because $\Delta\theta(p, q) + \Delta\theta(q, p) = 0$); likewise $-\tau^{\mathrm{v}}_g$ sums the vertical $\Delta\theta$ jumps along the line $x = x_g$ between slabs $g - 1$ and $g$.
+
+\textbf{Step 3 (Sign classification of non-vertical interfaces).} Let $e_{j,i} = (p_{j,i}^-, p_{j,i}^+)$. For each segment $[u_r, w_r]$, either $e_{j,i} \subset (u_r, w_r)$ or $e_{j,i} \cap [u_r, w_r] = \emptyset$. Call $(j, i)$ an \emph{outer forward} interface if $e_{j,i} \subset (v_{\mathrm{bot}}, v_{\mathrm{mid}}) \cup (v_{\mathrm{mid}}, v_{\mathrm{top}})$ and $e_{j,i} \cap \partial P_0 = \emptyset$, and an \emph{interior-$P_0$} interface if $e_{j,i} \subset \Gamma_+$. We verify three facts for every $(j, i)$:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item If $(j, i)$ is outer forward, say $e_{j,i} \subset (E, F)$ with $(E, F) \in \{(v_{\mathrm{bot}}, v_{\mathrm{mid}}), (v_{\mathrm{mid}}, v_{\mathrm{top}})\}$, then its midpoint $z_*$ lies in $\partial Q \cap \{\ell > t_0\} \setminus \partial P_0$. Hypothesis (2) rules out $z_* \in \mathrm{int}(P_0)$, so $z_* \notin P_0$. A small vertical step into $\mathrm{int}(Q)$ therefore enters $U$, while a step out of $Q$ leaves $U$. Because $Q$ lies to the left of the directed edge $E \to F$, the trapezoid above $e_{j,i}$ is active and the one below is inactive when $\mathrm{px}(E) < \mathrm{px}(F)$ (so $\tau^{\mathrm{nv}}_{j,i} = \Delta\theta(p_{j,i}^-, p_{j,i}^+)$), and the reverse holds when $\mathrm{px}(F) < \mathrm{px}(E)$ (so $\tau^{\mathrm{nv}}_{j,i} = \Delta\theta(p_{j,i}^+, p_{j,i}^-)$). In \emph{both} cases, the oriented traversal agrees with $E \to F$, so the calibration lower bound gives
+\[
+\tau^{\mathrm{nv}}_{j,i} \ge \frac{24}{25}\,\|p_{j,i}^+ - p_{j,i}^-\|.
+\]
+\item If $(j, i)$ is neither outer forward nor interior-$P_0$, then $\tau^{\mathrm{nv}}_{j,i} \ge 0$. Indeed, when $\tau^{\mathrm{nv}}_{j,i} \neq 0$, the midpoint $z_*$ separates an active from an inactive trapezoid and hence lies in $\partial U$, so $e_{j,i} \subset (u_r, w_r)$ for some $r$. It cannot have $r = 4$ (because $e_{j,i} \subset \mathring{\sigma}_{t_0} \subset \mathrm{int}(P_0)$ by hypothesis (1), contradicting $z_* \in \overline{U} \subset \mathbb{R}^2 \setminus \mathrm{int}(P_0)$). If $e_{j,i}$ lies on $[O, v_{\mathrm{bot}}]$ or $[v_{\mathrm{top}}, O]$, then $\Delta\theta = 0$ since both rays pass through the origin. If $e_{j,i}$ lies on $(v_{\mathrm{bot}}, v_{\mathrm{mid}}) \cup (v_{\mathrm{mid}}, v_{\mathrm{top}})$ and meets $\partial P_0$ (hence is still outside $U$ on the exterior side of $Q$), the active trapezoid is again on the interior side of $Q$, giving $\tau^{\mathrm{nv}}_{j,i} \ge \frac{24}{25}\|p_{j,i}^+ - p_{j,i}^-\| \ge 0$. The remaining case has $e_{j,i}$ disjoint from $\partial Q \cup \sigma_{t_0}$ and $e_{j,i} \subset \partial P_0$, which forces $e_{j,i} \subset \mathrm{int}(Q) \cap \{\ell > t_0\}$ and thus makes $(j, i)$ an interior-$P_0$ interface.
+\item If $(j, i)$ is interior-$P_0$, then $[p_{j,i}^-, p_{j,i}^+] \subset \overline{U} \subset \{\mathrm{px} \ge 25/36\}$, so the comass bound gives $|\tau^{\mathrm{nv}}_{j,i}| \le \frac{36}{25}\|p_{j,i}^+ - p_{j,i}^-\|$, hence $\tau^{\mathrm{nv}}_{j,i} \ge -\frac{36}{25}\|p_{j,i}^+ - p_{j,i}^-\|$.
+\end{enumerate}
+
+\textbf{Step 4 (Vertical-column cancellation and measure assembly).} Along each vertical grid line $x = x_g$, refine the union of endpoint ordinates $\{L_{g-1,i}(x_g), L_{g,i}(x_g)\}$ into a common sorted ordinate mesh $y_0 < y_1 < \dots < y_R$. By additivity of $\Delta\theta$, each active vertical interval telescopes into a sum over elementary subintervals $v_r = \{(x_g, y) : y_r < y < y_{r+1}\}$. Whenever $(g - 1, k_L)$ and $(g, k_R)$ covering $v_r$ have the same activity, the upward and downward contributions cancel; whenever they differ, $v_r$ separates $U$ from $\mathbb{R}^2 \setminus \overline{U}$, hence lies in a vertical segment of $\partial U$. Since none of $[u_0, w_0], \dots, [u_4, w_4]$ is vertical ($\mathrm{px}(v_{\mathrm{mid}}) \notin \{x_{\mathrm{bot}}, \mathrm{px}(v_{\mathrm{top}})\}$, the two radial edges have positive horizontal span, and $\sigma_{t_0}$ is vertical only if $\cos\delta = 1$, impossible), every such $v_r$ lies in $\Gamma_+$ with $x_g \ge 25/36$, contributing at most $\frac{36}{25}(y_{r+1} - y_r) = \frac{36}{25}\mathcal{H}^1(v_r)$.
+
+Combining Steps 2--4 yields
+\[
+\frac{24}{25} \sum_{(j,i)\text{ outer}} \mathcal{H}^1(e_{j,i}) \le \frac{36}{25}\Bigl(\sum_{(j,i)\text{ int-}P_0} \mathcal{H}^1(e_{j,i}) + \sum_{g=1}^{K-1} \mathcal{H}^1(V_g)\Bigr),
+\]
+where the interior-$P_0$ open segments $e_{j,i}$ and vertical open column subsets $V_g \subset \Gamma_+ \cap \{\mathrm{px} = x_g\}$ are pairwise disjoint subsets of $\Gamma_+$, so their total $\mathcal{H}^1$-measure is at most $\mathcal{H}^1(\Gamma_+)$. Conversely, $((v_{\mathrm{bot}}, v_{\mathrm{mid}}) \setminus \partial P_0) \cup ((v_{\mathrm{mid}}, v_{\mathrm{top}}) \setminus \partial P_0)$ is covered up to finitely many points (its intersection with $\{\mathrm{px} \in X_{\mathrm{fin}}\}$, as neither forward edge is vertical) by the outer forward segments $e_{j,i}$. Dividing by $24/25$ produces the desired inequality with exact factor $(36/25)/(24/25) = 3/2$.
+\end{proof}
+
+
+\section{Euclidean Angle Rigidity, Elimination of the Reflected Branch, and Infinite Scale Descent}\label{sec:rigidity}
+
+\subsection{Slice Selection, Two-Ray Rigidity, and Per-Level Excess Coercivity}
+
+Define the scale-$k$ similarities $\Phi_{A,k} := \varphi_A^k$ and $\Phi_{B,k} := \varphi_B^k$ (both of scale $q^k = 100^{-k}$), the nested residual triangles $A_k := \Phi_{A,k}(A)$ and $B_k := \Phi_{B,k}(B)$, the level-$k$ quadrilaterals $P_k := \Phi_{A,k}(P)$ and $Q_k := \Phi_{B,k}(P)$, the canonical orientation-preserving isometry
+\[
+g_k^{\mathrm{can}} := \Phi_{B,k} \circ \Phi_{A,k}^{-1} \in \mathrm{SE}(2),
+\]
+and the reflected isometry
+\[
+g_k^{\mathrm{fl}} := \Phi_{B,k} \circ R_\delta \circ \Phi_{A,k}^{-1} \in \mathrm{Isom}(\mathbb{R}^2), \qquad R_\delta := O_{\cos\delta, \sin\delta, -1},
+\]
+where $R_\delta$ is the reflection across the angle bisector of $\mathbb{R}_{\ge 0} e_1$ and $\mathbb{R}_{\ge 0} u$, exchanging $V_0 = e_1$ and $u$.
+
+Our first geometric tool turns a bound on interior seam length into a single piece containing a large-measure set of completely uncut cross-sections.
+
+\begin{lemma}[Coarea slice selection with transversal tube barrier]\label{lem:slice-select}
+Let $D$ be an equidissection from $A$ to $B$, $\Phi$ a similarity of scale $\lambda > 0$, $(t_{\mathrm{lo}}, t_{\mathrm{hi}})$ a nonempty interval, and $\gamma_t = (p_0(t), p_1(t)) \subset \mathrm{int}(A)$ open segments with $\Phi(\mathrm{int}(A)) \subset A$ on which an $L$-Lipschitz function $f : \mathbb{R}^2 \to \mathbb{R}$ takes the constant value $t$. Suppose that whenever $t_{\mathrm{lo}} < t_1 < t_2 < t_{\mathrm{hi}}$, there is a width-$w_{\min}$ family of connecting paths from $\gamma_{t_1}$ to $\gamma_{t_2}$ through $\{t_1 < f < t_2\} \cap \mathrm{int}(A)$ parameterized by a $1$-Lipschitz transversal coordinate $g : \mathbb{R}^2 \to \mathbb{R}$. If $\mathcal{H}^1(\Sigma_A(D) \cap \Phi(U)) \le \lambda B$ (for the ambient open region $U$ swept by the slices and tubes) with $B < (k_{\max} + 1) w_{\min}$ ($k_{\max} \in \mathbb{N}$) and $L B < t_{\mathrm{hi}} - t_{\mathrm{lo}}$, then there exist a piece index $i$ and a set $T \subset (t_{\mathrm{lo}}, t_{\mathrm{hi}})$ with
+\[
+\Phi(\gamma_t) \subset \mathrm{int}(P_i) \quad (\forall t \in T), \qquad \mathcal{L}^1(T) \ge \frac{t_{\mathrm{hi}} - t_{\mathrm{lo}} - L B}{k_{\max} + 1}.
+\]
+Moreover, when $k_{\max} = 0$, the same index $i$ spans at least one slice $t_* \in (t'_{\mathrm{lo}}, t'_{\mathrm{hi}}) \cap T$ in every subinterval $[t'_{\mathrm{lo}}, t'_{\mathrm{hi}}] \subset [t_{\mathrm{lo}}, t_{\mathrm{hi}}]$ satisfying $t'_{\mathrm{hi}} - t'_{\mathrm{lo}} > L B$.
+\end{lemma}
+
+\begin{proof}
+Set $S_{\mathrm{pull}} = \Phi^{-1}(\Sigma_A(D) \cap \Phi(U))$, so $\mathcal{H}^1(S_{\mathrm{pull}}) \le B$. For every $t \in T_{\mathrm{good}} := (t_{\mathrm{lo}}, t_{\mathrm{hi}}) \setminus f(S_{\mathrm{pull}})$, the connected segment $\Phi(\gamma_t)$ is disjoint from $\bigcup_j \partial P_j$, hence is contained in $\mathrm{int}(P_{i(t)})$ for a unique piece index $i(t)$. The Lipschitz bound gives $\mathcal{L}^1(f(S_{\mathrm{pull}})) = \mathcal{H}^1(f(S_{\mathrm{pull}})) \le L\,\mathcal{H}^1(S_{\mathrm{pull}}) \le L B$, so $\mathcal{L}^1(T_{\mathrm{good}}) \ge t_{\mathrm{hi}} - t_{\mathrm{lo}} - L B > 0$. If $t_1 < t_2$ in $T_{\mathrm{good}}$ have $i(t_1) \neq i(t_2)$, then by the intermediate value theorem every connecting path $s \mapsto c_x(s)$ ($x \in (0, w_{\min})$) meets $\partial P_{i(t_1)}$ inside $\{t_1 < f < t_2\}$, yielding $\mathcal{H}^1(S_{\mathrm{pull}} \cap \{t_1 < f < t_2\}) \ge \mathcal{L}^1(g(S_{\mathrm{pull}} \cap \{t_1 < f < t_2\})) \ge w_{\min}$. Hence the index map $t \mapsto i(t)$ can take at most $k_{\max} + 1$ distinct values on $T_{\mathrm{good}}$ (otherwise ordering one representative of each of $k_{\max} + 2$ values would produce $k_{\max} + 1$ pairwise disjoint slabs $\{t_r < f < t_{r+1}\}$ of total $\mathcal{H}^1$-measure at least $(k_{\max} + 1) w_{\min} > B$). Subadditivity of $\mathcal{L}^1$ over the at most $k_{\max} + 1$ fibers (and uniqueness of the fiber when $k_{\max} = 0$) gives both conclusions.
+\end{proof}
+
+Our second geometric tool identifies the image of a boundary ray under a rigid motion.
+
+\begin{lemma}[Isometry ray matching and two-ray angle identity]\label{lem:ray-match}
+Let $g \in \mathrm{Isom}(\mathbb{R}^2)$, $p \in \mathbb{R}^2$, $e \in S^1$, $S \subset \mathbb{R}$ with $\mathcal{L}^1(S) < \infty$, $X_{\mathrm{bad}} \subset \mathbb{R}^2$ with $\mathcal{H}^1(X_{\mathrm{bad}}) < \mathcal{L}^1(S)$, and $[u_0, v_0], \dots, [u_{M-1}, v_{M-1}] \subset \mathbb{R}^2$ be such that $g(p + s e) \in X_{\mathrm{bad}} \cup \bigcup_{\alpha=0}^{M-1} [u_\alpha, v_\alpha]$ for all $s \in S$. Then there exists $\alpha$ with $u_\alpha \neq v_\alpha$ such that $g(p)$ lies on the line through $u_\alpha, v_\alpha$ and $g(p + e) - g(p)$ is parallel to $v_\alpha - u_\alpha$. If a second unit vector $e' \in S^1$ likewise maps into the line through $u_\beta, v_\beta$ ($u_\beta \neq v_\beta$), then
+\[
+\bigl((v_\alpha - u_\alpha) \times (v_\beta - u_\beta)\bigr)^2 = (e \times e')^2\,\|v_\alpha - u_\alpha\|^2\,\|v_\beta - u_\beta\|^2.
+\]
+\end{lemma}
+
+\begin{proof}
+The ray map $\psi(s) = g(p + s e)$ is an isometry $\mathbb{R} \to \mathbb{R}^2$, so $\mathcal{L}^1(S \cap \psi^{-1}(X_{\mathrm{bad}})) \le \mathcal{H}^1(X_{\mathrm{bad}}) < \mathcal{L}^1(S)$. Hence $S \setminus \psi^{-1}(X_{\mathrm{bad}})$ is infinite (every finite subset of $\mathbb{R}$ has $\mathcal{L}^1$-measure $0$), and by pigeonhole some segment $[u_\alpha, v_\alpha]$ contains $\psi(s_1)$ and $\psi(s_2)$ for two distinct parameters $s_1 \neq s_2$. Then $u_\alpha \neq v_\alpha$ and the affine line $s \mapsto g(p) + s(g(p + e) - g(p))$ coincides with the line through $u_\alpha$ and $v_\alpha$. For a pair $(e, e')$, writing $w_\alpha = v_\alpha - u_\alpha$ and $w_\beta = v_\beta - u_\beta$, parallelism and isometry preserve $|\langle e, e' \rangle| = |\langle w_\alpha, w_\beta \rangle| / (\|w_\alpha\|\,\|w_\beta\|)$, and the Lagrange identity gives the squared cross-product relation.
+\end{proof}
+
+On the target triangle $B$, at depth $m$ we decompose $\partial B \cup \bigcup_{k < m} \Phi_{B,k}([I, V_0])$ into $m + 3$ explicit segments $\beta_0 = [O, W_1]$, $\beta_1 = [O, W_0]$, $\beta_2 = [W_1, W_0]$, and $\beta_{k+3} = \Phi_{B,k}([I, V_0])$ for $0 \le k < m$. By Lemma~\ref{lem:peel-off}, these segments point in only \emph{four} unit directions: $d_0 = e_1$ (only $\beta_0$), $d_1 = u$ ($\beta_1$ and $\beta_{k+3}$ for odd $k$), $d_2 = e_{B,\mathrm{dir}}$ (only $\beta_2$), and $d_3 = \varphi_B^{\mathrm{lin}}(u)$ ($\beta_{k+3}$ for even $k$). Among these four directions, $(d_0 \times d_1)^2 = (d_2 \times d_3)^2 = \sin^2\delta \approx 3.75 \times 10^{-4}$, whereas all four cross-pairs between $\{d_0, d_1\}$ and $\{d_2, d_3\}$ have $(d_a \times d_b)^2 > 0.92 \gg \sin^2\delta$.
+
+\begin{lemma}[Classification of angle-$\delta$ segment pairs on $B$]\label{lem:angle-delta}
+If $\alpha, \beta \in \{0, \dots, m + 2\}$ satisfy $((\beta_\alpha) \times (\beta_\beta))^2 = \sin^2\delta\,\|\beta_\alpha\|^2\,\|\beta_\beta\|^2$ (where we identify each segment with its displacement vector), then there exists $k \in \{0, \dots, m\}$ such that the apex $\Phi_{B,k}(O)$ lies on both the line of $\beta_\alpha$ and the line of $\beta_\beta$, and $(\beta_\alpha, \beta_\beta)$ are parallel (in either order) to $\bigl(\Phi_{B,k}^{\mathrm{lin}}(e_1),\, \Phi_{B,k}^{\mathrm{lin}}(u)\bigr)$.
+\end{lemma}
+
+\begin{proof}
+The only unordered direction pairs with squared cross product $\sin^2\delta$ are $\{d_0, d_1\}$ and $\{d_2, d_3\}$. If the pair is $\{d_0, d_1\}$, the $d_0$-segment must be $\beta_0 = [O, W_1]$ and the $d_1$-segment is either $\beta_1 = [O, W_0]$ (giving $k = 0$, apex $O$) or $\beta_{2n+4} = \Phi_{B,2n+1}([I, V_0])$ (giving $k = 2n + 2$, since $\Phi_{B,2n+2}(O) = \Phi_{B,2n+1}(I)$ lies on $\beta_{2n+4}$ and on $[O, W_1]$). If the pair is $\{d_2, d_3\}$, the $d_2$-segment must be $\beta_2 = [W_1, W_0]$ and the $d_3$-segment must be $\beta_{2n+3} = \Phi_{B,2n}([I, V_0])$ (giving $k = 2n + 1$, since $\Phi_{B,2n+1}(O) = \Phi_{B,2n}(I)$ lies on $\beta_{2n+3}$ and on $[W_1, W_0]$).
+\end{proof}
+
+Applying Theorem~\ref{thm:calibration} to $\mathcal{C}_P$ yields the exact per-level excess estimates for every canonical piece.
+
+\begin{proposition}[Per-level excess coercivity and apex-pocket lower bound]\label{prop:level-excess}
+Suppose that a piece $P_{i_k}$ satisfies $g_{i_k} = g_k^{\mathrm{can}}$ and $\Phi_{A,k}(\mathring{\sigma}_{t_k}) \subset \mathrm{int}(P_{i_k})$ for some $t_k \in (\rho, b)$. Define the normalized level-$k$ seam increments and excess
+\[
+s_{A,k} := q^{-k} \mathcal{H}^1\bigl(\Sigma_A \cap (\mathrm{int}(A_k) \setminus \mathrm{int}(A_{k+1}))\bigr), \qquad s_{B,k} := q^{-k} \mathcal{H}^1\bigl(\Sigma_B \cap (\mathrm{int}(B_k) \setminus \mathrm{int}(B_{k+1}))\bigr),
+\]
+\[
+E_k := s_{A,k} + s_{B,k} - q(1 + b).
+\]
+Then:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item $E_k \ge 0$;
+\item $\mathcal{H}^1(\Sigma_B \cap \mathrm{int}(Q_k)) \le 2 q^k E_k$;
+\item $\mathcal{H}^1(\Sigma_B \cap \mathrm{int}(Q_k)) + \mathcal{H}^1(\Phi_{A,k}((I, W_0)) \setminus \partial P_{i_k}) \le 5 q^k E_k$; and
+\item if $\tau \in (0, \rho]$ and $\Phi_{B,k}(\mathring{\sigma}_\tau)$ is disjoint from $g_{i_k}(P_{i_k})$, then $E_k \ge 2\tau\sin\delta$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Pull $P_{i_k}$ back to $P_0 = \Phi_{A,k}^{-1}(P_{i_k})$, so $\Phi_{B,k}^{-1}(g_{i_k}(P_{i_k})) = P_0$ as well because $g_{i_k} = g_k^{\mathrm{can}}$. Then $\mathrm{int}(P_0)$ is disjoint from $(I, W_0)$ (points just beyond $(I, W_0)$ map outside $B$ under $g_k^{\mathrm{can}}$) and from $(V_0, I)$ (points just beyond $(V_0, I)$ lie outside $A$). Split $\partial P_0 \cap \mathrm{int}(P)$ into $\Gamma_+ = \partial P_0 \cap \mathrm{int}(P) \cap \{\ell > t_k\}$ (measure $\gamma^+$) and $\Gamma_- = \partial P_0 \cap \mathrm{int}(P) \cap \{\ell \le t_k\}$ (measure $\gamma^-$), set $\eta_A = \mathcal{H}^1((I, W_0) \setminus \partial P_0)$ and $\eta_B = \mathcal{H}^1((V_0, I) \setminus \partial P_0)$, and let $\xi_B = q^{-k} \mathcal{H}^1((\Sigma_B \cap \mathrm{int}(Q_k)) \setminus \partial(g_{i_k}(P_{i_k})))$. By Theorem~\ref{thm:calibration} applied to $\mathcal{C}_P$,
+\[
+\eta_A + \eta_B \le \frac{3}{2}\gamma^+.
+\]
+In $\mathrm{int}(A_k) \setminus \mathrm{int}(A_{k+1})$, the disjoint sets $\Phi_{A,k}((I, W_0) \cap \partial P_0)$ (length $q^k(q - \eta_A)$) and $\Phi_{A,k}(\partial P_0 \cap \mathrm{int}(P))$ (length $q^k(\gamma^+ + \gamma^-)$) both lie in $\Sigma_A$, giving $s_{A,k} \ge q - \eta_A + \gamma^+ + \gamma^-$. Similarly, on the $B$-side, $\Phi_{B,k}((V_0, I) \cap \partial P_0)$ (length $q^k(q b - \eta_B)$) and $\Sigma_B \cap \mathrm{int}(Q_k)$ (length $q^k(\gamma^+ + \gamma^- + \xi_B)$) are disjoint in $\Sigma_B \cap (\mathrm{int}(B_k) \setminus \mathrm{int}(B_{k+1}))$, giving $s_{B,k} \ge q b - \eta_B + \gamma^+ + \gamma^- + \xi_B$. Adding the two yields
+\[
+E_k \ge 2\gamma^+ - (\eta_A + \eta_B) + 2\gamma^- + \xi_B \ge \frac{1}{2}\gamma^+ + 2\gamma^- + \xi_B \ge 0.
+\]
+From this, $\gamma^+ + \gamma^- + \xi_B \le 2(\frac{1}{2}\gamma^+ + 2\gamma^- + \xi_B) \le 2 E_k$ gives (2), and adding $\eta_A \le \frac{3}{2}\gamma^+ \le 3 E_k$ gives (3). Finally, if $\Phi_{B,k}(\mathring{\sigma}_\tau) \cap g_{i_k}(P_{i_k}) = \emptyset$ for $\tau \in (0, \rho]$, then $\mathring{\sigma}_\tau \cap P_0 = \emptyset$ while $\mathring{\sigma}_{t_k} \subset \mathrm{int}(P_0)$ with $t_k > \rho \ge \tau$; sweeping rays $s \mapsto ((1 - s)\tau + s t_k)(e_1 \text{ to } u)$ at each height $y \in (0, \tau\sin\delta)$ hits $\partial P_0 \cap \mathrm{int}(P)$ at some point of ordinate $y$ with $\ell \in (\tau, t_k)$, so projecting $\Gamma_-$ onto $\mathrm{py}$ yields $\gamma^- \ge \tau\sin\delta$ and therefore $E_k \ge 2\gamma^- \ge 2\tau\sin\delta$.
+\end{proof}
+
+\subsection{Elimination of the Reflected Branch}
+
+\begin{proposition}[Elimination of the angle-bisector reflection at depth $m$]\label{prop:no-flip}
+Let $D$ be an equidissection from $A$ to $B$, let $m \ge 0$, and suppose $i_0, \dots, i_{m-1}$ satisfy $g_{i_k} = g_k^{\mathrm{can}}$ and $\Phi_{A,k}(\mathring{\sigma}_{t_k}) \subset \mathrm{int}(P_{i_k})$ with $t_k \in (\rho, b)$ for each $k < m$, and that
+\[
+c_m + d_m + \sum_{k=0}^{m-1} q^{k-m} E_k \le M^*,
+\]
+where $c_m = q^{-m} \mathcal{H}^1(\Sigma_A \cap \mathrm{int}(A_m))$ and $d_m = q^{-m} \mathcal{H}^1(\Sigma_B \cap \mathrm{int}(B_m))$. Then no piece $P_{i_m}$ can satisfy both $g_{i_m} = g_m^{\mathrm{fl}}$ and $\Phi_{A,m}(\mathring{\sigma}_{t_m}) \subset \mathrm{int}(P_{i_m})$ with $t_m \in (\rho, b)$.
+\end{proposition}
+
+\begin{proof}
+Assume for contradiction that such a piece $P_{i_m}$ exists, and write $P_0 = \Phi_{A,m}^{-1}(P_{i_m})$, so $\Phi_{B,m}^{-1}(g_{i_m}(P_{i_m})) = R_\delta(P_0)$. Set
+\[
+W_0^{\mathrm{fl}} := (b, 0), \qquad s_{\mathrm{fl}} := \frac{1}{1 + b} = \frac{401}{800}, \qquad I_{\mathrm{fl}} := (1 - s_{\mathrm{fl}}) V_0 + s_{\mathrm{fl}} V_1,
+\]
+\[
+\ell_{\mathrm{fl}} := \frac{q(1 - r)}{1 - q^2} = \frac{133}{13332}, \qquad \ell'_{\mathrm{fl}} := b\,\ell_{\mathrm{fl}} = \frac{17689}{1782044}.
+\]
+Then $P_{\mathrm{fl}} := A \cap R_\delta(B) = \mathcal{P}(O, W_0^{\mathrm{fl}}, I_{\mathrm{fl}}, V_1)$ is a calibrated quadrilateral with forward cut edges $[W_0^{\mathrm{fl}}, I_{\mathrm{fl}}]$ of length $\ell_{\mathrm{fl}}$ in $A$ and $[I_{\mathrm{fl}}, V_1]$ of length $\ell'_{\mathrm{fl}}$ (mapping under $R_\delta$ into $B$), complementing the residual triangles
+\[
+A_{\mathrm{fl}} := \mathcal{P}(I_{\mathrm{fl}}, W_0^{\mathrm{fl}}, V_0), \qquad B_{\mathrm{fl}} := \mathcal{P}(R_\delta(I_{\mathrm{fl}}), R_\delta(V_1), W_1),
+\]
+with $A = P_{\mathrm{fl}} \cup A_{\mathrm{fl}}$ and $B = R_\delta(P_{\mathrm{fl}}) \cup B_{\mathrm{fl}}$ (both interior-disjoint).
+
+\textbf{Step 1 (Microscopic residual budget).} Applying Theorem~\ref{thm:calibration} to $\mathcal{C}_{P_{\mathrm{fl}}}$ and $P_0$ yields $\eta_{A,\mathrm{fl}} + \eta_{B,\mathrm{fl}} \le \frac{3}{2}\gamma_{\mathrm{fl}}$, where $\gamma_{\mathrm{fl}} = \mathcal{H}^1(\partial P_0 \cap \mathrm{int}(P_{\mathrm{fl}}))$ (or its $\{\ell > t_m\}$ part). Splitting $\Sigma_A \cap \mathrm{int}(A_m)$ across $P_{\mathrm{fl}}$ and $A_{\mathrm{fl}}$ and $\Sigma_B \cap \mathrm{int}(B_m)$ across $R_\delta(P_{\mathrm{fl}})$ and $B_{\mathrm{fl}}$ yields
+\[
+c_{A,\mathrm{fl}} + d_{B,\mathrm{fl}} + \Bigl(\frac{1}{2}\gamma_{\mathrm{fl}} + \xi_{B,\mathrm{fl}}\Bigr) + \sum_{k=0}^{m-1} q^{k-m} E_k \le r_{\mathrm{fl}} := M^* - (\ell_{\mathrm{fl}} + \ell'_{\mathrm{fl}}) = \frac{1000}{4009599} < \frac{1}{4000},
+\]
+where $c_{A,\mathrm{fl}} = q^{-m} \mathcal{H}^1(\Sigma_A \cap \mathrm{int}(\Phi_{A,m}(A_{\mathrm{fl}})))$ and $d_{B,\mathrm{fl}} = q^{-m} \mathcal{H}^1(\Sigma_B \cap \mathrm{int}(\Phi_{B,m}(B_{\mathrm{fl}})))$, and every term on the left is nonnegative (using Proposition~\ref{prop:level-excess}(1) for $E_k \ge 0$).
+
+\textbf{Step 2 (Unique piece spanning the isosceles triangle $A_{\mathrm{fl}}$).} The triangle $A_{\mathrm{fl}}$ is isosceles with $\|I_{\mathrm{fl}} - W_0^{\mathrm{fl}}\| = \|I_{\mathrm{fl}} - V_0\| = \ell_{\mathrm{fl}}$, horizontal base $[W_0^{\mathrm{fl}}, V_0]$ of length $u_0 := 1 - b = 2/401 \approx 0.0049875$, and height $h_{\mathrm{fl}} := \mathrm{py}(I_{\mathrm{fl}}) = s_{\mathrm{fl}} a_1 \sin\delta \in (96/10000, 97/10000)$. On the height band $y \in (\frac{1}{20} h_{\mathrm{fl}}, \frac{1}{2} h_{\mathrm{fl}})$ (span $\frac{9}{20} h_{\mathrm{fl}} > 0.00432$), every horizontal chord of $A_{\mathrm{fl}}$ has width at least $w_{\min} = \frac{1}{2} u_0 = 1/401 \approx 0.00249 > r_{\mathrm{fl}}$. Thus Lemma~\ref{lem:slice-select} applies with $k_{\max} = 0$ and selects a \emph{single} piece $P_j$ covering horizontal chords for a set $T_j \subset (\frac{1}{20} h_{\mathrm{fl}}, \frac{1}{2} h_{\mathrm{fl}})$ of measure $\mathcal{L}^1(T_j) > 38/10000$, including a low chord at height $y_* \in (\frac{1}{20} h_{\mathrm{fl}}, \frac{1}{10} h_{\mathrm{fl}})$. We have $j \neq i_m$ because $g_m^{\mathrm{fl}}$ sends $\mathrm{int}(A_{\mathrm{fl}})$ across the line $[W_1, W_0]$ outside $B$.
+
+\textbf{Step 3 (Five-direction angle rigidity on the legs of $A_{\mathrm{fl}}$).} Let $e_{\mathrm{leg},0} = \ell_{\mathrm{fl}}^{-1}(W_0^{\mathrm{fl}} - I_{\mathrm{fl}})$ and $e_{\mathrm{leg},1} = \ell_{\mathrm{fl}}^{-1}(V_0 - I_{\mathrm{fl}})$ be the unit directions of the two equal legs of $A_{\mathrm{fl}}$. Their squared cross product satisfies
+\[
+(e_{\mathrm{leg},0} \times e_{\mathrm{leg},1})^2 = \frac{(u_0 h_{\mathrm{fl}})^2}{\ell_{\mathrm{fl}}^4} \in \Bigl(\frac{23}{100},\, \frac{24}{100}\Bigr)
+\]
+(numerically $\approx 0.234334$, corresponding to apex angle $\approx 28.9523^\circ$). Parameterizing both legs by $s(y) = q^m \ell_{\mathrm{fl}}(1 - y/h_{\mathrm{fl}})$ for $y \in T_j$ yields a parameter set $S_{\mathrm{fl}}$ with $\mathcal{L}^1(S_{\mathrm{fl}}) > q^m \cdot 38/10000$ (since $\ell_{\mathrm{fl}} > h_{\mathrm{fl}}$), whereas the combined bad set capturing all interior seams in $B_{\mathrm{fl}}$, $R_\delta(P_{\mathrm{fl}})$, all ancestor quadrilaterals $Q_k$ ($k < m$), and $g_j(\Phi_{A,m}((W_0^{\mathrm{fl}}, I_{\mathrm{fl}}) \setminus \partial P_0))$ has measure at most $5 q^m r_{\mathrm{fl}} < q^m \cdot 12.5/10000 < \mathcal{L}^1(S_{\mathrm{fl}})$. Hence Lemma~\ref{lem:ray-match} matches both legs against the $m + 4$ segments $\beta_0, \dots, \beta_{m+2}$ together with $\beta_{m+3} := \Phi_{B,m}([R_\delta(I_{\mathrm{fl}}), R_\delta(V_1)])$.
+
+These $m + 4$ segments span only five unit directions: $d_0 = e_1$, $d_1 = u$, $d_2 = e_{B,\mathrm{dir}}$, $d_3 = \varphi_B^{\mathrm{lin}}(u)$, and $\Phi_{B,m}^{\mathrm{lin}}(d_4)$, where $d_4 = (\ell'_{\mathrm{fl}})^{-1}(R_\delta(V_1) - R_\delta(I_{\mathrm{fl}}))$. Explicit rational interval arithmetic gives
+\begin{align*}
+(d_2)_x &= \frac{432080204}{1608170801}, & (d_2)_y &\in (-0.9636, -0.9630), \\
+(d_3)_x &\in (0.2499, 0.2500), & (d_3)_y &\in (-0.9687, -0.9680), \\
+(d_4)_x &\in (-0.2312, -0.2311), & (d_4)_y &\in (-0.9733, -0.9727).
+\end{align*}
+For even $m$ (where $\Phi_{B,m}^{\mathrm{lin}} = \mathrm{id}$), $(d_0 \times d_1)^2, (d_2 \times d_3)^2, (d_3 \times d_4)^2 \le 22/100$ (note $(d_3 \times d_4)^2 \approx 0.21813 < 0.22$, separated from $0.23433$ because rotating by $\delta \approx 1.11^\circ$ shifts $\sin^2(28.95^\circ)$ to $\sin^2(27.84^\circ)$) while all six pairs among $(0, 2), (0, 3), (0, 4), (1, 2), (1, 3), (1, 4)$ have $(d_a \times d_b)^2 \ge 25/100$, leaving $\{d_2, d_4\}$---and therefore $\{\beta_2, \beta_{m+3}\}$---as the \emph{unique} matching pair. By reflection invariance under $\varphi_B^{\mathrm{lin}}$, for odd $m$ the unique matching pair is $\{d_0, \varphi_B^{\mathrm{lin}}(d_4)\}$, corresponding to $\{\beta_0, \beta_{m+3}\}$. In both parities, the unique intersection of the two matched lines pins the apex image $g_j(\Phi_{A,m}(I_{\mathrm{fl}})) = \Phi_{B,m}(R_\delta(I_{\mathrm{fl}}))$, and writing
+\[
+g_j\bigl(\Phi_{A,m}(I_{\mathrm{fl}} + w)\bigr) = \Phi_{B,m}\bigl(R_\delta(I_{\mathrm{fl}}) + L_{\mathrm{loc}}(w)\bigr) \qquad (L_{\mathrm{loc}} \in \mathrm{O}(2))
+\]
+forces $(L_{\mathrm{loc}}(e_{\mathrm{leg},0}),\, L_{\mathrm{loc}}(e_{\mathrm{leg},1}))$ to equal either $(g_{F_2}, g_{B,\mathrm{fl}})$ or $(g_{B,\mathrm{fl}}, g_{F_2})$, where $g_{F_2} = -R_\delta(e_{\mathrm{leg},0})$ and $g_{B,\mathrm{fl}} = -R_\delta(e_{\mathrm{leg},1}) = d_4$ (the negated pair $(-g_{F_2}, -g_{B,\mathrm{fl}})$ sends the midpoint of the $y_*$-chord outside $B$).
+
+\textbf{Step 4 (Base overhang contradiction).} Because $\ell_{\mathrm{fl}} > \ell'_{\mathrm{fl}} = b\,\ell_{\mathrm{fl}}$ and $\mathrm{py}(R_\delta(V_1)) = 0$, stepping distance $\ell_{\mathrm{fl}}$ along $g_{B,\mathrm{fl}} = d_4$ from $R_\delta(I_{\mathrm{fl}})$ overshoots the $x$-axis to negative ordinate:
+\[
+\mathrm{py}\bigl(R_\delta(I_{\mathrm{fl}}) + \ell_{\mathrm{fl}}\,g_{B,\mathrm{fl}}\bigr) = -\frac{\ell_{\mathrm{fl}} - \ell'_{\mathrm{fl}}}{\ell'_{\mathrm{fl}}}\,\mathrm{py}(R_\delta(I_{\mathrm{fl}})) = -\frac{2}{399}(1 - s_{\mathrm{fl}})\sin\delta < 0,
+\]
+and in fact the convex combination $\mathrm{py}\bigl(R_\delta(I_{\mathrm{fl}}) + \ell_{\mathrm{fl}}((1 - t) g_{B,\mathrm{fl}} + t g_{F_2})\bigr) < 0$ remains strictly negative for every $t \in [0, 1/2]$ (its ratio to $\sin\delta$ is affine in $t$, taking the value $-1/400$ at $t = 0$ and $-1/160400 < 0$ at $t = 1/2$, since $2(1 - s_{\mathrm{fl}}) - b_0 = 399/160400$). Because no point $w$ with $\mathrm{py}(w) < 0$ satisfies $\Phi_{B,m}(w) \in B$, whichever endpoint $V_0$ or $W_0^{\mathrm{fl}}$ corresponds to $t = 0$ makes the entire adjacent half of the base $[W_0^{\mathrm{fl}}, V_0]$ disjoint from $\Phi_{A,m}^{-1}(P_j)$. On a subinterval $(x_{\mathrm{lo}}, x_{\mathrm{hi}})$ of length $\frac{2}{5} u_0$ lying inside that half and horizontally beneath the uncut chord at height $y_* \in (\frac{1}{20} h_{\mathrm{fl}}, \frac{1}{10} h_{\mathrm{fl}})$, every vertical segment $\{(x, y) : 0 \le y \le y_*\}$ starts inside $\mathrm{int}(\Phi_{A,m}^{-1}(P_j))$ at $y = y_*$ and ends outside $\Phi_{A,m}^{-1}(P_j)$ at $y = 0$, hence crosses $\partial(\Phi_{A,m}^{-1}(P_j))$ at an interior point of $A_{\mathrm{fl}}$. Projecting onto $\mathrm{px}$ gives
+\[
+c_{A,\mathrm{fl}} \ge \frac{2}{5} u_0 = \frac{4}{2005} > \frac{1}{4000} > r_{\mathrm{fl}} \ge c_{A,\mathrm{fl}},
+\]
+a contradiction.
+\end{proof}
+
+\subsection{Infinite Scale Descent and Proofs of Theorems~\ref{thm:main} and~\ref{thm:triangles}}
+
+\begin{theorem}[Infinite scale descent at threshold $c^* = 1/99$]\label{thm:scale-descent}
+Let $D = (n, \{P_i\}, \{g_i\})$ be a finite equidissection from $A$ to $B$ satisfying $\mathrm{cost}(D) \le 1/99$. Then for every integer $m \ge 0$, there exist an injective map $k \mapsto i_k$ from $\{0, \dots, m - 1\}$ into $\{0, \dots, n - 1\}$ and slice parameters $t_0, \dots, t_{m-1} \in (\rho, b)$ such that $g_{i_k} = g_k^{\mathrm{can}}$ and $\Phi_{A,k}(\mathring{\sigma}_{t_k}) \subset \mathrm{int}(P_{i_k})$ for all $0 \le k < m$, and
+\[
+c_m + d_m + \sum_{k=0}^{m-1} q^{k-m} E_k \le M^*.
+\]
+\end{theorem}
+
+\begin{proof}
+By Proposition~\ref{prop:transposition} and $\mathrm{cost}(D) = \mathcal{H}^1(\Sigma_A) \le c^* = 1/99$, we have $\mathcal{H}^1(\Sigma_B) \le d^* = 133/13233$, which proves the base case $m = 0$ since $c_0 + d_0 \le \mathcal{H}^1(\Sigma_A) + \mathcal{H}^1(\Sigma_B) \le c^* + d^* = M^*$.
+
+Assume the statement holds at depth $m$. By Proposition~\ref{prop:level-excess}(1), every $E_k \ge 0$, so $c_m \le M^*$. Across the neck $t \in (\rho, b) = (7/10, 399/401)$, each cross-section $\mathring{\sigma}_t \subset \mathrm{int}(A)$ has vertical width at least $w_{\min} = \rho\sin\delta > 0.01355$, so $2 w_{\min} > 0.02710 > M^* \approx 0.02015$, and $b - \rho - L_\ell M^* > 0.295 - 0.021 > 0.26$. Applying Lemma~\ref{lem:slice-select} with $k_{\max} = 1$ yields a piece index $i_m \in \{0, \dots, n - 1\}$ and a set $T_m \subset (\rho, b)$ with $\mathcal{L}^1(T_m) > 13/100$, a witness $t_m \in T_m$, and $\Phi_{A,m}(\mathring{\sigma}_t) \subset \mathrm{int}(P_{i_m})$ for all $t \in T_m$. For every $k < m$, $P_{i_k}$ is disjoint from $\mathrm{int}(A_{k+1}) \supset \mathrm{int}(A_m)$ (because $g_{i_k} = g_k^{\mathrm{can}}$ maps $\mathrm{int}(A_{k+1})$ outside $B$), so $i_m \neq i_k$.
+
+Next, form the target bad set
+\[
+X_{\mathrm{bad},m} := \bigl(\Sigma_B \cap \mathrm{int}(B_m)\bigr) \cup \bigcup_{k=0}^{m-1} \bigl(\Sigma_B \cap \mathrm{int}(Q_k)\bigr) \cup g_{i_m}(Z_{m-1}),
+\]
+where $Z_{m-1} = \Phi_{A,m-1}((I, W_0)) \setminus \partial P_{i_{m-1}}$ for $m \ge 1$ and $Z_{-1} = \emptyset$. By Proposition~\ref{prop:level-excess}(2)--(3) (applying (3) at $k = m - 1$ and (2) at all $k < m - 1$) and $c_m \ge 0$,
+\[
+\mathcal{H}^1(X_{\mathrm{bad},m}) \le q^m d_m + 5 \sum_{k=0}^{m-1} q^k E_k \le 5 q^m M^* < q^m \cdot \frac{13}{100} < q^m\,\mathcal{L}^1(T_m) = \mathcal{L}^1(q^m T_m).
+\]
+For every $s = q^m t \in q^m T_m$, the endpoints $\Phi_{A,m}(t V_0)$ and $\Phi_{A,m}(t u)$ lie in $\overline{\mathrm{int}(P_{i_m})} = P_{i_m}$ and belong either to $\partial A$ (always true for $\Phi_{A,m}(t u)$, and for $\Phi_{A,0}(t V_0)$), to $\partial P_{i_{m-1}}$ (hence in $\partial P_{i_m}$ since $i_m \neq i_{m-1}$), or to $Z_{m-1}$; consequently their $g_{i_m}$-images lie in $X_{\mathrm{bad},m} \cup \bigcup_{\alpha=0}^{m+2} \beta_\alpha$. Applying Lemmas~\ref{lem:ray-match} and~\ref{lem:angle-delta} to the two unit rays $\Phi_{A,m}^{\mathrm{lin}}(V_0)$ and $\Phi_{A,m}^{\mathrm{lin}}(u)$ from $\Phi_{A,m}(O)$ produces $k \in \{0, \dots, m\}$ and an orthogonal map $L_k \in \mathrm{O}(2)$ with
+\[
+g_{i_m}\bigl(\Phi_{A,m}(z)\bigr) = \Phi_{B,k}\bigl(q^{m-k} L_k(z)\bigr) \qquad (\forall z \in \mathbb{R}^2),
+\]
+such that either $(L_k(V_0), L_k(u)) = (V_0, u)$ or $(L_k(V_0), L_k(u)) = (u, V_0)$ (again sign-flips are ruled out by $\langle L_k(V_0), L_k(u) \rangle = \cos\delta > 0$ and because the negated wedge maps the midpoint of $\mathring{\sigma}_{t_m}$ to negative ordinate outside $B$).
+
+If $k < m$, let $\tau = q^{m-k} t_m \in (0, q] \subset (0, \rho]$. Under either choice of $L_k$, $\Phi_{B,k}(\mathring{\sigma}_\tau) = g_{i_m}(\Phi_{A,m}(\mathring{\sigma}_{t_m})) \subset \mathrm{int}(g_{i_m}(P_{i_m}))$, which is disjoint from $g_{i_k}(P_{i_k})$ because $i_m \neq i_k$ and $g_{i_k}(P_{i_k}) = \overline{\mathrm{int}(g_{i_k}(P_{i_k}))}$. Proposition~\ref{prop:level-excess}(4) then forces $E_k \ge 2\tau\sin\delta$, whence
+\[
+M^* \ge q^{k-m} E_k \ge 2 q^{k-m} \tau \sin\delta = 2 t_m \sin\delta > 2\rho\sin\delta > \frac{7}{5} \cdot \frac{1936}{100000} = \frac{13552}{500000} > \frac{800}{39699} = M^*,
+\]
+a contradiction. Thus $k = m$. Since $\{V_0, u\}$ is a basis of $\mathbb{R}^2$, the two possibilities for $L_m$ give $g_{i_m} = g_m^{\mathrm{can}}$ or $g_{i_m} = g_m^{\mathrm{fl}}$. Proposition~\ref{prop:no-flip} excludes $g_{i_m} = g_m^{\mathrm{fl}}$, so $g_{i_m} = g_m^{\mathrm{can}}$.
+
+Finally, partitioning $\mathrm{int}(A_m)$ into $\mathrm{int}(A_{m+1})$ and $\mathrm{int}(A_m) \setminus \mathrm{int}(A_{m+1})$ (and likewise for $\mathrm{int}(B_m)$) decomposes $c_m = s_{A,m} + q c_{m+1}$ and $d_m = s_{B,m} + q d_{m+1}$. Substituting $s_{A,m} + s_{B,m} = E_m + q(1 + b)$ and $M^* = q(1 + b) + q M^*$ into $c_m + d_m + \sum_{k < m} q^{k-m} E_k \le M^*$ and dividing by $q > 0$ gives
+\[
+c_{m+1} + d_{m+1} + \sum_{k=0}^{m} q^{k-(m+1)} E_k \le M^*,
+\]
+completing the induction.
+\end{proof}
+
+\begin{proof}[Proof of Theorems~\ref{thm:triangles} and~\ref{thm:main}]
+Set $(p_0, p_1, p_2) = (O, V_0, V_1)$ and $(q_0, q_1, q_2) = (O, W_1, W_0)$, so $A = \mathcal{P}(O, V_0, V_1) = \mathrm{conv}\{p_0, p_1, p_2\}$ and $B = \mathcal{P}(O, W_1, W_0) = \mathrm{conv}\{q_0, q_1, q_2\}$ are equal-area simple polygons with the stated rational side lengths. For every finite equidissection $D = (n, \{P_i\}, \{g_i\})$ from $A$ to $B$, if $\mathrm{cost}(D) \le 1/99$ then applying Theorem~\ref{thm:scale-descent} at depth $m = n + 1$ produces an injection $\{0, \dots, n\} \hookrightarrow \{0, \dots, n - 1\}$, contradicting $n + 1 > n$; hence $\mathrm{cost}(D) > 1/99$, establishing property (2). Property (3) is Proposition~\ref{prop:upper-bound}, and properties (2) and (3) together imply that $1/99$ is the greatest lower bound of $\{\mathrm{cost}(D)\}$, establishing property (1) and completing Theorem~\ref{thm:triangles}. Finally, if a cut-length minimizer $D_*$ existed for $(A, B)$, then $\mathrm{cost}(D_*) > 1/99$ by (2), and applying (3) with $\varepsilon = \frac{1}{2}(\mathrm{cost}(D_*) - 1/99) > 0$ (or $\varepsilon = 1$ if $\mathrm{cost}(D_*) = \infty$) yields an equidissection $E$ with $\mathrm{cost}(E) < \mathrm{cost}(D_*)$, a contradiction. This proves Theorem~\ref{thm:main}.
+\end{proof}
+
+\subsection{Concluding Remarks and Open Problems}
+
+The construction above belongs to the two-parameter rational family $(q, r) \in (0, 1)^2$ with $b = (1 - r)/(1 + r)$, $b_1 = (1 + q^2)/(1 - q^2)$, $b_2 = 2q/(1 - q^2)$, and $(a_0, a_1, a_2) = (1, b b_1, b b_2)$, giving unattained rational infimal cut lengths $c^*(q) = q/(1 - q)$ throughout the asymptotic regime $q^2 \ll r \lesssim q \ll 1$: indeed, the reflected residual budget equals $r_{\mathrm{fl}} = q(1 + b)/(1 - q) - b b_2 = 2q(q + r)/((1 + r)(1 - q^2)) = O(q^2)$, which is asymptotically negligible compared with the reflected base overhang $1 - b = 2r/(1 + r) \asymp r$ (at our choice $q = 1/100$, $r = q/4 = 1/400$, we have $r_{\mathrm{fl}} = 1000/4009599 \approx 2.494 \times 10^{-4}$, an order of magnitude smaller than $1 - b = 2/401 \approx 4.988 \times 10^{-3}$).
+
+Three natural follow-up questions remain open:
+
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=2.2em]
+\item \textbf{Fixed piece budget.} For fixed $N \ge 1$ and equal-area simple polygons $A, B \subset \mathbb{R}^2$ admitting at least one equidissection with at most $N$ pieces (and even with at most $N$ convex pieces), is $\inf_{n \le N} \mathrm{cost}(D)$ always attained? Note that even for fixed $N$, a minimizing sequence of non-convex polygonal pieces could a priori exhibit an unbounded number of boundary segments, whereas restricting to at most $N$ convex pieces imposes a uniform compactness control once edge counts are bounded.
+\item \textbf{Translation equidissections.} For two equal-area centrally symmetric convex polygons with parallel corresponding edges (which are equidecomposable by pure translations by the Hadwiger--Glur theorem), is the infimal translation cut length always attained, or can an analogous self-similar cascade occur within translations alone?
+\item \textbf{Countably infinite equidissections.} For arbitrary equal-area simple polygons $A, B \subset \mathbb{R}^2$, is the finite-dissection cut-length infimum $\inf_D \mathrm{cost}(D)$ always attained by a \emph{countably infinite} polygonal (or Caccioppoli/SBV) equidissection, as happens for our triangle pair $(A, B)$ at cost $1/99$?
+\end{enumerate}
+
+
+\section{Formal Verification in Lean 4}\label{sec:formal}
+
+The entire proof of Theorems~\ref{thm:main} and~\ref{thm:triangles} has been formalized and machine-checked in Lean 4 \cite{deMouraUllrich2021} against the \texttt{mathlib} library \cite{Mathlib2020} within the namespace \texttt{Mathoverflow437719}, using only six fine-grained \texttt{mathlib} imports:
+
+\begin{itemize}[leftmargin=1.8em]
+\item \leandecl{Mathlib.\allowbreak Analysis.\allowbreak Convex.\allowbreak Segment}
+\item \leandecl{Mathlib.\allowbreak Analysis.\allowbreak InnerProductSpace.\allowbreak PiL2}
+\item \leandecl{Mathlib.\allowbreak Analysis.\allowbreak SpecialFunctions.\allowbreak Trigonometric.\allowbreak ArctanDeriv}
+\item \leandecl{Mathlib.\allowbreak MeasureTheory.\allowbreak Measure.\allowbreak Haar.\allowbreak InnerProductSpace}
+\item \leandecl{Mathlib.\allowbreak MeasureTheory.\allowbreak Measure.\allowbreak Hausdorff}
+\item \leandecl{Mathlib.\allowbreak MeasureTheory.\allowbreak Measure.\allowbreak Lebesgue.\allowbreak EqHaar}
+\end{itemize}
+
+All geometric and analytic ingredients---including the planar Mazur--Ulam decomposition of \texttt{IsometryEquiv Plane Plane}, similarity scaling of $\mathcal{H}^1$, the radial homeomorphism $\mathcal{P}(v) \simeq \overline{B}(0, 1)$ for strictly counterclockwise polygons, the atomic segment refinement and Gashkov's perimeter--seam transposition identity, the seven-piece convex orientation-preserving base dissection and self-similar step operator, the one-dimensional mean value theorem and vertical-slab harmonic polar-angle calibration, coarea slice selection, two-ray angle rigidity, elimination of the reflected branch, and infinite scale descent---are proved from first principles with zero unproven assumptions and no reflection or external decision procedures. Verification via \texttt{\#print axioms} confirms that both exported theorems \leandecl{Mathoverflow437719.\allowbreak mathoverflow\_\allowbreak 437719} and \leandecl{Mathoverflow437719.\allowbreak exists\_\allowbreak triangles\_\allowbreak cost\_\allowbreak glb\_\allowbreak unattained} depend solely on the three standard foundational axioms \texttt{propext}, \texttt{Classical.choice}, and \texttt{Quot.sound}.
+
+Table~\ref{tab:formalization} records the correspondence between the definitions and results of this paper and their Lean~4 declarations in \texttt{Mathoverflow437719.lean}.
+
+\begin{table}[htbp]
+\centering
+\caption{Correspondence between paper results and Lean~4 declarations in \texttt{Mathoverflow437719.lean} (within namespace \texttt{Mathoverflow437719}).}
+\label{tab:formalization}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{@{}p{0.15\textwidth}p{0.31\textwidth}p{0.36\textwidth}r@{}}
+\hline
+Paper item & Lean declaration & Role & Line \\
+\hline
+Definition~\ref{def:polygon} & \raggedright\leandecl{Plane}, \leandecl{PolygonalRegion}, \leandecl{Polygon} & \raggedright Euclidean plane, regular closed polygonal regions, simple polygons & 45, 48, 53 \\
+Definition~\ref{def:dissection} & \raggedright\leandecl{Dissection}, \leandecl{cost}, \leandecl{IsConvexOrientationPreserving} & \raggedright Finite equidissections, $\mathcal{H}^1$ seam cost, convex $\mathrm{SE}(2)$ predicate & 57, 78, 9282 \\
+Proposition~\ref{prop:transposition} & \raggedright\leandecl{dissection\_\allowbreak seam\_\allowbreak balance} & \raggedright Perimeter--seam identity $\mathcal{H}^1(\partial A) + 2\mathcal{H}^1(\Sigma_A) = \mathcal{H}^1(\partial B) + 2\mathcal{H}^1(\Sigma_B)$ & 1985 \\
+Proposition~\ref{prop:upper-bound} & \raggedright\leandecl{exists\_\allowbreak dissection\_\allowbreak cost\_\allowbreak lt} & \raggedright $(7 + N)$-piece convex $\mathrm{SE}(2)$ dissections of cost $< 1/99 + \varepsilon$ & 2971 \\
+Theorem~\ref{thm:calibration} & \raggedright\leandecl{harmonic\_\allowbreak quad\_\allowbreak calibration} & \raggedright Polar-angle calibration $\eta_A + \eta_B \le \frac{3}{2}\mathcal{H}^1(\Gamma_+)$ via vertical slabs & 5172 \\
+Proposition~\ref{prop:level-excess} & \raggedright\leandecl{level\_\allowbreak excess\_\allowbreak bounds} & \raggedright Per-level excess $E_k \ge 0$, seam bounds, $2\tau\sin\delta$ pocket bound & 6570 \\
+Proposition~\ref{prop:no-flip} & \raggedright\leandecl{not\_\allowbreak flipped\_\allowbreak branch} & \raggedright Elimination of angle-bisector reflection $g_m^{\mathrm{fl}}$ at every scale & 8320 \\
+Theorem~\ref{thm:scale-descent} & \raggedright\leandecl{scale\_\allowbreak descent}, \leandecl{strict\_\allowbreak lower\_\allowbreak bound} & \raggedright Infinite scale descent and strict lower bound $\mathrm{cost}(D) > 1/99$ & 9009, 9261 \\
+Theorem~\ref{thm:main} & \raggedright\leandecl{mathoverflow\_\allowbreak 437719} & \raggedright Negative resolution of MathOverflow question 437719 & 9292 \\
+Theorem~\ref{thm:triangles} & \raggedright\leandecl{exists\_\allowbreak triangles\_\allowbreak cost\_\allowbreak glb\_\allowbreak unattained} & \raggedright Rational-sided equal-area triangles with unattained GLB $1/99$ & 9317 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{thebibliography}{12}
+
+\bibitem{AbbottEtAl2012}
+T.~G. Abbott, Z.~Abel, D.~Charlton, E.~D. Demaine, M.~L. Demaine, and S.~D. Kominers,
+\emph{Hinged dissections exist},
+Discrete Comput. Geom. \textbf{47} (2012), no.~1, 150--186,
+doi:\allowbreak\texttt{10.1007/\allowbreak s00454-010-9305-9}.
+
+\bibitem{Boltianskii1978}
+V.~G. Boltianskii,
+\emph{Hilbert's Third Problem},
+translated by R.~A. Silverman, Scripta Series in Mathematics,
+V.~H. Winston \& Sons, Washington, D.C.; Halsted Press [John Wiley \& Sons],
+New York--Toronto--London, 1978.
+
+\bibitem{Bolyai1832}
+F.~Bolyai,
+\emph{Tentamen juventutem studiosam in elementa matheseos purae, elementaris ac sublimioris, methodo intuitiva, evidentiaque huic propria, introducendi},
+Tomus Primus, Typis Collegii Reformatorum per Josephum et Simeonem K\'ali,
+Maros-V\'as\'arhelyini, 1832.
+
+\bibitem{deMouraUllrich2021}
+L.~de~Moura and S.~Ullrich,
+\emph{The Lean~4 theorem prover and programming language},
+in \emph{Automated Deduction---CADE~28},
+Lecture Notes in Comput. Sci., vol.~12699, Springer, Cham, 2021, pp.~625--635,
+doi:\allowbreak\texttt{10.1007/\allowbreak 978-3-030-79876-5\_37}.
+
+\bibitem{DubinsHirschKarush1963}
+L.~Dubins, M.~W. Hirsch, and J.~Karush,
+\emph{Scissor congruence},
+Israel J. Math. \textbf{1} (1963), no.~4, 239--247,
+doi:\allowbreak\texttt{10.1007/\allowbreak BF02759727}.
+
+\bibitem{Federer1969}
+H.~Federer,
+\emph{Geometric Measure Theory},
+Die Grundlehren der mathematischen Wissenschaften, Band~153,
+Springer-Verlag New York Inc., New York, 1969.
+
+\bibitem{Frederickson1997}
+G.~N. Frederickson,
+\emph{Dissections: Plane \& Fancy},
+Cambridge University Press, Cambridge, 1997.
+
+\bibitem{Gashkov2021}
+S.~B. Gashkov,
+\emph{Cuts and sawings} (\emph{Razrezy i raspily}, in Russian),
+Mat. Prosveshchenie, Ser.~3, \textbf{27} (2021), 193--231,
+\url{https://www.mathnet.ru/eng/mp1005}.
+
+\bibitem{Gerwien1833}
+P.~Gerwien,
+\emph{Zerschneidung jeder beliebigen Anzahl von gleichen geradlinigen Figuren in dieselben St\"ucke},
+J. Reine Angew. Math. \textbf{10} (1833), 228--234,
+doi:\allowbreak\texttt{10.1515/\allowbreak crll.1833.10.228}.
+
+\bibitem{KranakisKrizancUrrutia2000}
+E.~Kranakis, D.~Krizanc, and J.~Urrutia,
+\emph{Efficient regular polygon dissections},
+Geom. Dedicata \textbf{80} (2000), no.~1--3, 247--262,
+doi:\allowbreak\texttt{10.1023/\allowbreak A:1005292125553}.
+
+\bibitem{Mathlib2020}
+The mathlib Community,
+\emph{The Lean mathematical library},
+in \emph{Proceedings of the 9th ACM SIGPLAN International Conference on Certified Programs and Proofs (CPP~2020)},
+Association for Computing Machinery, New York, 2020, pp.~367--381,
+doi:\allowbreak\texttt{10.1145/\allowbreak 3372885.3373824}.
+
+\bibitem{Schweber2023}
+N.~Schweber,
+\emph{Do cut-length-minimizing equidissections exist?},
+MathOverflow question 437719, asked January~3, 2023 (edited January~26, 2024),
+\url{https://mathoverflow.net/questions/437719}.
+
+\end{thebibliography}
+
+\end{document}
